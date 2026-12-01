@@ -10,4 +10,27 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">#176084</item>
     </style>
+    <!-- Native overflow menu, using the selected palette rather than platform gray. -->
+    <style name="PalettePopupMenu" parent="android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">?android:attr/colorBackground</item>
+    </style>
+    <style name="PopupPalette" parent="">
+        <item name="android:popupMenuStyle">@style/PalettePopupMenu</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:textColorPrimary">#F2F5F8</item>
+        <item name="android:textColorSecondary">#F2F5F8</item>
+    </style>
+    <style name="PopupPalette.Slate">
+        <item name="android:colorBackground">#1E232B</item>
+    </style>
+    <style name="PopupPalette.Paper">
+        <item name="android:colorBackground">#F4F0E7</item>
+        <item name="android:textColorPrimary">#20252C</item>
+        <item name="android:textColorSecondary">#20252C</item>
+    </style>
+    <style name="PopupPalette.Light">
+        <item name="android:colorBackground">#FAFBFC</item>
+        <item name="android:textColorPrimary">#20252C</item>
+        <item name="android:textColorSecondary">#20252C</item>
+    </style>
 </resources>

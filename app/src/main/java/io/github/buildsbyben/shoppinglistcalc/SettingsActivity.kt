@@ -698,7 +698,6 @@ class SettingsActivity : Activity() {
         // Compact visible surface, with the full 48dp touch target retained.
         background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
             setColor(appearance.color)
-            cornerRadius = dp(6).toFloat()
         }, 0, dp(8), 0, dp(8))
         setPadding(dp(10), 0, dp(10), 0)
         layoutParams = LinearLayout.LayoutParams(-2, dp(48))

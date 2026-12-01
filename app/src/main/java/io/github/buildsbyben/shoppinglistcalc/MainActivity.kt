@@ -288,7 +288,13 @@ class MainActivity : Activity() {
     }
 
     private fun showActionsMenu(anchor: View) {
-        val menu: PopupMenu = PopupMenu(this, anchor)
+        val popupStyle = when (appearance.theme) {
+            "slate" -> R.style.PopupPalette_Slate
+            "paper" -> R.style.PopupPalette_Paper
+            "light" -> R.style.PopupPalette_Light
+            else -> R.style.PopupPalette
+        }
+        val menu = PopupMenu(android.view.ContextThemeWrapper(this, popupStyle), anchor)
         menu.getMenu().add("Settings")
         menu.getMenu().add("Edit List")
         menu.getMenu().add("Reorder items")
@@ -325,14 +331,37 @@ class MainActivity : Activity() {
 
     private fun AlertDialog.showColored(): AlertDialog {
         show()
-        for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
-            getButton(which)?.setTextColor(accent)
-        }
+        // Keep the native dialog's outer insets when replacing its surface.
+        val surfaceInsets = Rect()
+        window?.decorView?.background?.getPadding(surfaceInsets)
+        window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(
+            android.graphics.drawable.ColorDrawable(palette.background),
+            surfaceInsets.left, surfaceInsets.top, surfaceInsets.right, surfaceInsets.bottom
+        ))
         fun tint(view: View) {
+            if (view is TextView) {
+                view.setTextColor(if (view is Button) accent else text)
+                view.setHintTextColor(muted)
+                view.highlightColor = (accent and 0x00ffffff) or 0x66000000
+            }
+            if (view is EditText) {
+                view.setBackgroundColor(inputBg)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    view.textCursorDrawable = view.textCursorDrawable?.mutate()?.apply { setTint(accent) }
+                    view.textSelectHandle?.mutate()?.let { it.setTint(accent); view.setTextSelectHandle(it) }
+                    view.textSelectHandleLeft?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleLeft(it) }
+                    view.textSelectHandleRight?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleRight(it) }
+                }
+            }
             if (view is android.widget.CompoundButton) view.buttonTintList = android.content.res.ColorStateList.valueOf(accent)
             if (view is android.view.ViewGroup) for (i in 0 until view.childCount) tint(view.getChildAt(i))
         }
         window?.decorView?.let { tint(it) }
+        // Native list-choice rows can be created/recycled after show(), including on scroll.
+        listView?.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) { child?.let { tint(it) } }
+            override fun onChildViewRemoved(parent: View?, child: View?) {}
+        })
         return this
     }
 
