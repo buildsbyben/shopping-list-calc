@@ -1,28 +1,43 @@
 package io.github.buildsbyben.shoppinglistcalc
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Color
 import android.content.res.ColorStateList
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.view.ViewGroup
 import android.widget.*
 import java.util.Locale
 
 /** Native controls only: no bundled color-picker library, fonts or artwork. */
-internal fun Activity.showAppearancePicker(initial: Appearance, selected: (Appearance) -> Unit) {
+internal class AppearanceEditor(activity: Activity, initial: Appearance) {
+    private var choice = initial
+    private lateinit var hex: EditText
+    private lateinit var restoreAction: (Appearance, String) -> Unit
+    val view: LinearLayout
+    val draft get() = choice
+    val rawHex get() = hex.text.toString()
+
+    fun restore(value: Appearance, raw: String) = restoreAction(value, raw)
+    fun selection(): Appearance? {
+        if (!rawHex.trim().removePrefix("#").matches(Regex("[0-9a-fA-F]{6}"))) {
+            hex.error = "Enter six hex digits, such as #7DD3FC"
+            hex.requestFocus()
+            return null
+        }
+        return choice
+    }
+
+    init { with(activity) {
     fun dp(n: Int)=(n*resources.displayMetrics.density+.5f).toInt()
-    var choice=initial
     var syncing=false
-    val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(8)) }
-    val scroll=ScrollView(this).apply { addView(content) }
+    val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,0,0,dp(8)) }
+    view = content
     fun label(value:String)=TextView(this).apply { text=value; textSize=14f; setPadding(0,dp(8),0,dp(4)); content.addView(this) }
     label("Theme")
     val themes=Spinner(this).apply {
         contentDescription="Theme"
-        adapter=ArrayAdapter(this@showAppearancePicker,android.R.layout.simple_spinner_dropdown_item,Appearance.names)
+        adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,Appearance.names)
         setSelection(Appearance.ids.indexOf(choice.theme))
         minimumHeight=dp(48)
     }
@@ -37,7 +52,7 @@ internal fun Activity.showAppearancePicker(initial: Appearance, selected: (Appea
     val swatches=LinearLayout(this)
     val presets=listOf(0xff7dd3fc,0xffa78bfa,0xfff472b6,0xfffb923c,0xfffacc15,0xff4ade80)
     val presetNames=listOf("Blue","Purple","Pink","Orange","Yellow","Green")
-    val hex=EditText(this).apply { hint="#RRGGBB"; contentDescription="Hex accent color"; setSingleLine(true); inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+    hex=EditText(this).apply { hint="#RRGGBB"; contentDescription="Hex accent color"; setSingleLine(true); inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
     val sliders=ArrayList<SeekBar>()
     val sliderLabels=ArrayList<TextView>()
     fun update() {
@@ -77,7 +92,7 @@ internal fun Activity.showAppearancePicker(initial: Appearance, selected: (Appea
     label("Any color is supported. Accent text uses a readable shade when needed.")
     themes.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
         override fun onNothingSelected(parent:AdapterView<*>?) {}
-        override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { choice=choice.copy(theme=Appearance.ids[position]);update() }
+        override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { if (choice.theme != Appearance.ids[position]) { choice=choice.copy(theme=Appearance.ids[position]);update() } }
     }
     hex.addTextChangedListener(object:TextWatcher {
         override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
@@ -92,16 +107,10 @@ internal fun Activity.showAppearancePicker(initial: Appearance, selected: (Appea
         }
     })
     update()
-    val dialog=AlertDialog.Builder(this).setTitle("Theme and accent").setView(scroll)
-        .setNegativeButton("Cancel",null).setNeutralButton("Reset",null).setPositiveButton("Use colors",null).create()
-    dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { choice=Appearance();themes.setSelection(0);update() }
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if(!hex.text.toString().trim().removePrefix("#").matches(Regex("[0-9a-fA-F]{6}"))) { hex.error="Enter six hex digits, such as #7DD3FC";return@setOnClickListener }
-            selected(choice);dialog.dismiss()
-        }
-        // Keep action buttons reachable on small screens and when the keyboard opens.
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    }
-    dialog.show()
+    restoreAction = { value, raw -> choice=value;themes.setSelection(Appearance.ids.indexOf(value.theme));update();hex.setText(raw) }
+    content.addView(Button(this).apply {
+        text = "Reset colors"
+        setOnClickListener { choice=Appearance();themes.setSelection(0);update() }
+    })
+    } }
 }

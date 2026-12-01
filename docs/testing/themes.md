@@ -1,5 +1,7 @@
 # Theme and accent candidate — unreleased
 
+The modal description below records the initial themes candidate. In **2.4-test.3**, Appearance is a full page with scoped Save/Back; see [Settings pages](settings-pages.md).
+
 Preview **2.4-test.2**, code23, extends the combined saved-details/Issue21 candidate. Same preview package and signing identity; no production version bump, tag, main merge or release.
 
 ## Behavior

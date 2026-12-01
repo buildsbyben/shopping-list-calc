@@ -54,29 +54,32 @@ class AppearanceTest {
         assertEquals("keep exact",p.getString("items",null));assertEquals("legacy",p.getString("saved_lists",null))
         p.edit().putString("appearance_theme","unknown").commit();assertEquals("midnight",Appearance.read(p).theme)
     }
-    @Test fun canceledPickerAndSettingsDoNotSaveAndPreviewPreservesBudgetEdits() {
-        prefs().edit().clear().commit()
+    @Test fun appearancePageCancelsAndSavesWithoutCommittingBudgetDraft() {
+        prefs().edit().clear().putFloat("budget",50f).commit()
         val c=Robolectric.buildActivity(SettingsActivity::class.java).setup();val a=c.get()
         try {
             val budget=ReflectionHelpers.getField<EditText>(a,"budgetInput");budget.setText("123.45")
-            fun open():AlertDialog {
-                views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString()=="Theme and accent" }.performClick()
-                shadowOf(Looper.getMainLooper()).idle();return ShadowAlertDialog.getLatestAlertDialog()
+            fun open() {
+                views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString().startsWith("Appearance") }.performClick()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertNull(ShadowAlertDialog.getLatestAlertDialog())
             }
-            var d=open();var fields=views(d.window!!.decorView)
+            fun back() { ReflectionHelpers.callInstanceMethod<Unit>(a,"goBack") }
+            fun save() { views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString()=="Save" }.performClick() }
+            open()
+            var fields=views(a.window.decorView)
             fields.filterIsInstance<Spinner>().single().setSelection(2);shadowOf(Looper.getMainLooper()).idle()
             fields.filterIsInstance<EditText>().single().setText("#000000")
-            d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
-            assertEquals(Appearance(),ReflectionHelpers.getField<Appearance>(a,"pendingAppearance"))
-            d=open();fields=views(d.window!!.decorView)
+            back()
+            assertEquals(Appearance(),Appearance.read(prefs()))
+            assertEquals("123.45",budget.text.toString())
+            open();fields=views(a.window.decorView)
             fields.filterIsInstance<Spinner>().single().setSelection(3);shadowOf(Looper.getMainLooper()).idle()
-            val hex=fields.filterIsInstance<EditText>().single();hex.setText("oops")
-            d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertTrue(d.isShowing);assertNotNull(hex.error)
-            hex.setText("#000000");d.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            assertEquals("123.45",budget.text.toString());assertEquals(Appearance(),Appearance.read(prefs()))
-            assertTrue(ReflectionHelpers.callInstanceMethod<Boolean>(a,"saveAll"))
+            val hex=fields.filterIsInstance<EditText>().single();hex.setText("oops");save()
+            assertEquals("appearance",ReflectionHelpers.getField<String>(a,"currentPage"));assertNotNull(hex.error)
+            hex.setText("#000000");save()
             assertEquals(Appearance("light",Color.BLACK),Appearance.read(prefs()))
-            assertEquals(123.45,ShoppingListStore(prefs()).budget(),.001)
+            assertEquals(50.0,ShoppingListStore(prefs()).budget(),.001)
         } finally { c.pause().stop().destroy();prefs().edit().clear().commit() }
     }
 }

@@ -129,8 +129,11 @@ public class SettingsActivityTest {
         return group.indexOfChild(group.findViewById(group.getCheckedRadioButtonId()));
     }
     private boolean save() throws Exception {
-        Method method = SettingsActivity.class.getDeclaredMethod("saveAll");
+        Method method = SettingsActivity.class.getDeclaredMethod("saveSection", String.class);
         method.setAccessible(true);
-        return (boolean) method.invoke(activity);
+        for (String page : new String[]{"money", "entry", "root"}) {
+            if (!(Boolean) method.invoke(activity, page)) return false;
+        }
+        return true;
     }
 }

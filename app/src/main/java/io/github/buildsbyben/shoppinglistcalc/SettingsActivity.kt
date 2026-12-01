@@ -51,19 +51,27 @@ class SettingsActivity : Activity() {
 
     public override fun onCreate(state: Bundle?) {
         appearance = Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE))
-        pendingAppearance = if (state?.containsKey("pending_theme") == true) Appearance(state.getString("pending_theme")!!, state.getInt("pending_accent")) else appearance
+        pendingAppearance = appearance
         prepareAppearance(appearance)
         super.onCreate(state)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         getWindow().setStatusBarColor(bg)
         getWindow().setNavigationBarColor(bg)
         store = ShoppingListStore(getSharedPreferences(PREFS, MODE_PRIVATE))
         render()
+        state?.getBundle("settings_draft")?.let { restoreDraft(it) }
+        pageEntry = state?.getBundle("page_entry")
+        showPage(state?.getString("settings_page")?.takeIf { pages.containsKey(it) } ?: "root")
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
+        }
         applyAppearanceBars(appearance)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("pending_theme", pendingAppearance.theme)
-        outState.putInt("pending_accent", pendingAppearance.color)
+        outState.putBundle("settings_draft", captureDraft())
+        outState.putString("settings_page", currentPage)
+        pageEntry?.let { outState.putBundle("page_entry", it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -72,46 +80,122 @@ class SettingsActivity : Activity() {
         if (hasFocus) applyAppearanceBars(appearance)
     }
 
+    private val pages = linkedMapOf<String, LinearLayout>()
+    private var currentPage = "root"
+    private var pageEntry: Bundle? = null
+    private lateinit var pageScroll: ScrollView
+    private lateinit var pageTitle: TextView
+    private lateinit var backButton: Button
+    private lateinit var saveButton: Button
+    private lateinit var appearanceEditor: AppearanceEditor
+
     private fun render() {
-        val screen = column()
-        screen.setBackgroundColor(bg)
-        val header = LinearLayout(this)
-        header.gravity = Gravity.CENTER_VERTICAL
-        header.setPadding(dp(16), dp(16), dp(16), dp(8))
-
-        val title = label("Settings", 29, text, true)
-        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val save = primaryButton("Save")
-        save.setOnClickListener { if (saveAll()) finish() }
-        header.addView(save, LinearLayout.LayoutParams(-2, -2))
+        val screen = column().apply { setBackgroundColor(bg) }
+        val header = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        backButton = button("Back to list").apply { setOnClickListener { goBack() } }
+        header.addView(backButton)
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        pageTitle = label("Settings", 26, text, true)
+        titleRow.addView(pageTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        saveButton = primaryButton("Save").apply { setOnClickListener { saveCurrentPage() } }
+        titleRow.addView(saveButton)
+        header.addView(titleRow)
         screen.addView(header)
+        pageScroll = ScrollView(this).apply { setBackgroundColor(bg) }
+        screen.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(bg)
-        rows = column()
-        rows.setPadding(dp(16), dp(8), dp(16), dp(28))
-        scroll.addView(rows)
-        screen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        section("Appearance")
-        val appearanceButton = button("Theme and accent")
-        val appearanceSummary = label("", 14, muted, false)
-        fun updateSummary() { appearanceSummary.text = Appearance.names[Appearance.ids.indexOf(pendingAppearance.theme)] + " · " + String.format("#%06X", pendingAppearance.color and 0xffffff) }
-        updateSummary()
-        appearanceButton.setOnClickListener {
-            showAppearancePicker(pendingAppearance) { pendingAppearance = it; updateSummary() }
+        fun page(id: String, content: () -> Unit) {
+            rows = column().apply { setPadding(dp(16), dp(8), dp(16), dp(28)) }
+            pages[id] = rows
+            content()
         }
-        rows.addView(appearanceButton)
-        rows.addView(appearanceSummary)
-        rows.addView(label("Preview your colors, then Save settings to apply.", 13, muted, false))
+        page("root") {
+            section("Budget and tax")
+            addBudgetAndTaxSettings()
+            section("Preferences")
+            menuItem("Money & currency", "Currency, symbol and number formatting", "money")
+            menuItem("Item entry & units", "Price entry, new-item focus and weight unit", "entry")
+            menuItem("Appearance", "Theme and accent color", "appearance")
+            menuItem("About", "Version, project and support links", "about")
+        }
+        page("money") { addCurrencySettings() }
+        page("entry") { addEntrySettings() }
+        page("appearance") {
+            rows.addView(label("Preview your colors here. Save applies them; Back discards changes.", 14, muted, false))
+            appearanceEditor = AppearanceEditor(this, pendingAppearance)
+            rows.addView(appearanceEditor.view)
+        }
+        page("about") { addAboutSettings() }
+        screen.setOnApplyWindowInsetsListener { _, insets ->
+            header.setPadding(dp(16), dp(8) + insets.systemWindowInsetTop, dp(16), dp(8))
+            screen.setPadding(0, 0, 0, insets.systemWindowInsetBottom)
+            pageScroll.post {
+                (currentFocus as? EditText)?.let { field ->
+                    field.requestRectangleOnScreen(android.graphics.Rect(0, 0, field.width, field.height), false)
+                }
+            }
+            insets
+        }
+        setContentView(screen)
+        showPage("root")
+    }
 
-        section("Budget and tax")
-        addBudgetAndTaxSettings()
+    private fun menuItem(title: String, summary: String, page: String) {
+        val item = button("$title  ›").apply {
+            isAllCaps = false
+            textSize = 18f
+            minHeight = dp(48)
+            setOnClickListener { openPage(page) }
+        }
+        rows.addView(item)
+        rows.addView(label(summary, 13, muted, false).apply { setPadding(dp(8), 0, dp(8), dp(12)) })
+    }
 
-        section("Money")
-        addCurrencySettings()
+    private fun showPage(page: String) {
+        currentPage = page
+        pageScroll.removeAllViews()
+        pageScroll.addView(pages.getValue(page))
+        pageScroll.scrollTo(0, 0)
+        pageTitle.textSize = if(page == "root") 26f else 22f
+        pageTitle.text = when(page) {
+            "money" -> "Money & currency"
+            "entry" -> "Item entry & units"
+            "appearance" -> "Appearance"
+            "about" -> "About"
+            else -> "Settings"
+        }
+        backButton.text = if(page == "root") "‹ Back to list" else "‹ Back to Settings"
+        saveButton.visibility = if(page == "about") View.GONE else View.VISIBLE
+        currentFocus?.clearFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(pageScroll.windowToken, 0)
+    }
 
+    private fun openPage(page: String) {
+        pageEntry = captureDraft()
+        showPage(page)
+    }
+
+    private fun goBack() {
+        if(currentPage == "root") { finish(); return }
+        pageEntry?.let { restoreDraft(it) }
+        pageEntry = null
+        showPage("root")
+    }
+
+    @Deprecated("Handled by the platform back dispatcher on Android 13+")
+    override fun onBackPressed() = goBack()
+
+    private fun saveCurrentPage() {
+        if (!saveSection(currentPage)) return
+        if(currentPage == "root") { finish(); return }
+        val refresh = currentPage == "appearance" && appearance != pendingAppearance
+        pageEntry = null
+        showPage("root")
+        if(refresh) recreate()
+    }
+
+    private fun addEntrySettings() {
         section("Price entry")
         priceChoices = radios()
         val quickCents = store.quickCentsEntry()
@@ -183,7 +267,9 @@ class SettingsActivity : Activity() {
             rows.addView(weightChoices)
         }
 
-        section("About")
+    }
+
+    private fun addAboutSettings() {
         val about = card()
         about.addView(label("Shopping List Calculator", 17, text, true))
         val version = label("Version " + appVersion(), 13, muted, false)
@@ -203,13 +289,6 @@ class SettingsActivity : Activity() {
         about.addView(fdroid, top(8))
         rows.addView(about)
 
-        screen.setOnApplyWindowInsetsListener { _, insets ->
-            val topInset = insets.systemWindowInsetTop
-            header.setPadding(dp(16), dp(16) + topInset, dp(16), dp(8))
-            insets
-        }
-
-        setContentView(screen)
     }
 
     private fun addBudgetAndTaxSettings() {
@@ -347,36 +426,57 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun saveAll(): Boolean {
-        val currency = selectedIndex(currencyChoices)
-        val format: CurrencyFormat
-
-        if (currency < 4) {
-            format = presetFormat(currency)
-        } else {
-            val preview = customFormatPreview()
-            if (preview.decimalSeparator == preview.groupingSeparator && preview.groupingSeparator != '\u0000') {
-                grouping.error = "Use a different separator than decimal."
-                return false
+    private fun saveSection(page: String): Boolean {
+        when(page) {
+            "root" -> store.saveSettings(parseDouble(taxInput.text.toString()), parseBudget(budgetInput.text.toString(), budgetFormat))
+            "money" -> {
+                val currency = selectedIndex(currencyChoices)
+                val format = if(currency < 4) presetFormat(currency) else customFormatPreview()
+                if (format.decimalSeparator == format.groupingSeparator && format.groupingSeparator != '\u0000') {
+                    grouping.error = "Use a different separator than decimal."
+                    grouping.requestFocus()
+                    return false
+                }
+                refreshBudgetFormat(format)
+                store.saveCurrencyFormat(format)
             }
-            format = preview
+            "entry" -> {
+                store.saveQuickCentsEntry(selectedIndex(priceChoices) == 1)
+                store.saveQuickEntry(selectedIndex(flowChoices) == 1)
+                store.saveWeightUnit(arrayOf("lb", "kg", "oz", "g").getOrElse(selectedIndex(weightChoices)) { "lb" })
+            }
+            "appearance" -> {
+                pendingAppearance = appearanceEditor.selection() ?: return false
+                pendingAppearance.save(getSharedPreferences(PREFS, MODE_PRIVATE))
+            }
         }
-
-        store.saveCurrencyFormat(format)
-
-        store.saveQuickCentsEntry(selectedIndex(priceChoices) == 1)
-        store.saveQuickEntry(selectedIndex(flowChoices) == 1)
-
-        val weightUnits = arrayOf("lb", "kg", "oz", "g")
-        val weightIndex = max(0, selectedIndex(weightChoices))
-        store.saveWeightUnit(weightUnits.getOrNull(weightIndex) ?: "lb")
-
-        store.saveSettings(
-            parseDouble(taxInput.text.toString()),
-            parseBudget(budgetInput.text.toString(), budgetFormat)
-        )
-        pendingAppearance.save(getSharedPreferences(PREFS, MODE_PRIVATE))
         return true
+    }
+
+    private fun captureDraft(): Bundle = Bundle().apply {
+        val fields = listOf(taxInput, budgetInput, symbol, decimal, grouping, digits)
+        fields.forEachIndexed { i, view -> putString("field_$i", view.text.toString()) }
+        listOf(currencyChoices, symbolPosition, priceChoices, flowChoices, weightChoices).forEachIndexed { i, group -> putInt("choice_$i", selectedIndex(group)) }
+        putString("budget_symbol", budgetFormat.symbol)
+        putBoolean("budget_after", budgetFormat.symbolAfter)
+        putInt("budget_decimal", budgetFormat.decimalSeparator.code)
+        putInt("budget_group", budgetFormat.groupingSeparator.code)
+        putInt("budget_digits", budgetFormat.fractionDigits)
+        putString("theme", appearanceEditor.draft.theme)
+        putInt("accent", appearanceEditor.draft.color)
+        putString("hex", appearanceEditor.rawHex)
+    }
+
+    private fun restoreDraft(draft: Bundle) {
+        listOf(symbol, decimal, grouping, digits).forEachIndexed { i, view -> view.setText(draft.getString("field_${i+2}")) }
+        listOf(currencyChoices, symbolPosition, priceChoices, flowChoices, weightChoices).forEachIndexed { i, group ->
+            (group.getChildAt(draft.getInt("choice_$i")) as? RadioButton)?.isChecked = true
+        }
+        budgetFormat = CurrencyFormat(draft.getString("budget_symbol") ?: "$", draft.getBoolean("budget_after"), draft.getInt("budget_decimal").toChar(), draft.getInt("budget_group").toChar(), draft.getInt("budget_digits"))
+        taxInput.setText(draft.getString("field_0"))
+        budgetInput.setText(draft.getString("field_1"))
+        pendingAppearance = Appearance(draft.getString("theme") ?: "midnight", draft.getInt("accent"))
+        appearanceEditor.restore(pendingAppearance, draft.getString("hex") ?: "#7DD3FC")
     }
 
     private fun presetFormat(id: Int): CurrencyFormat {
