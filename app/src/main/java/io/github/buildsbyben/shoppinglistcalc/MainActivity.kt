@@ -50,6 +50,10 @@ class MainActivity : Activity() {
     private lateinit var remainingView: TextView
     private lateinit var addButton: Button
     private lateinit var menuButton: Button
+    private var quickEditor: AlertDialog? = null
+    private var quickEditorInput: EditText? = null
+    private var quickEditorKind: String? = null
+    private var itemScrollAnimator: android.animation.ValueAnimator? = null
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
     private var pendingItemScroll: Runnable? = null
