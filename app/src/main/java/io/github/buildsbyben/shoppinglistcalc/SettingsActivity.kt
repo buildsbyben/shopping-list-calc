@@ -83,6 +83,7 @@ class SettingsActivity : Activity() {
     private val pages = linkedMapOf<String, LinearLayout>()
     private var currentPage = "root"
     private var pageEntry: Bundle? = null
+    private var restoringDraft = false
     private lateinit var pageScroll: ScrollView
     private lateinit var pageTitle: TextView
     private lateinit var backButton: Button
@@ -119,7 +120,18 @@ class SettingsActivity : Activity() {
             menuItem("About", "Version, project and support links", "about")
         }
         page("money") { addCurrencySettings() }
-        page("entry") { addEntrySettings() }
+        page("entry") {
+            addEntrySettings()
+            rows.addView(label("Changes save automatically.", 13, muted, false))
+            listOf(priceChoices, flowChoices, weightChoices).forEach { group ->
+                group.setOnCheckedChangeListener { _, _ ->
+                    if (!restoringDraft) {
+                        saveSection("entry")
+                        if (currentPage == "entry") pageEntry = captureDraft()
+                    }
+                }
+            }
+        }
         page("appearance") {
             appearanceEditor = AppearanceEditor(this, pendingAppearance)
             rows.addView(appearanceEditor.view)
@@ -180,10 +192,16 @@ class SettingsActivity : Activity() {
             else -> "Settings"
         }
         backButton.text = if(page == "root") "‹ Back to list" else "‹ Back to Settings"
-        saveButton.visibility = if(page == "about") View.GONE else View.VISIBLE
+        updateSaveButton()
         currentFocus?.clearFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .hideSoftInputFromWindow(pageScroll.windowToken, 0)
+    }
+
+    private fun updateSaveButton() {
+        saveButton.visibility = if (currentPage == "appearance" ||
+            (currentPage == "money" && selectedIndex(currencyChoices) == 4)) View.VISIBLE else View.GONE
+        saveButton.text = if (currentPage == "money") "Save format" else "Save appearance"
     }
 
     private fun openPage(page: String) {
@@ -339,6 +357,9 @@ class SettingsActivity : Activity() {
         fields.addView(budgetField, budgetParams)
         settingsCard.addView(fields)
 
+        settingsCard.addView(primaryButton("Save budget & tax").apply {
+            setOnClickListener { saveCurrentPage() }
+        }, top(12))
         rows.addView(settingsCard)
     }
 
@@ -381,7 +402,7 @@ class SettingsActivity : Activity() {
         val money = card()
         money.addView(label("Currency format", 17, text, true))
         val note = label(
-            "Choose manually. This app does not read your device region or location.",
+            "Currency presets save automatically. Custom format uses Save format. This app does not read your device region or location.",
             13,
             muted,
             false
@@ -436,6 +457,11 @@ class SettingsActivity : Activity() {
                         customFormatPreview()
                     }
                 )
+                if (!restoringDraft && selected < 4) {
+                    store.saveCurrencyFormat(presetFormat(selected))
+                    if (currentPage == "money") pageEntry = captureDraft()
+                }
+                updateSaveButton()
             }
 
             rows.addView(money)
@@ -485,6 +511,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun restoreDraft(draft: Bundle) {
+        restoringDraft = true
+        try {
         listOf(symbol, decimal, grouping, digits).forEachIndexed { i, view -> view.setText(draft.getString("field_${i+2}")) }
         listOf(currencyChoices, symbolPosition, priceChoices, flowChoices, weightChoices).forEachIndexed { i, group ->
             (group.getChildAt(draft.getInt("choice_$i")) as? RadioButton)?.isChecked = true
@@ -495,6 +523,7 @@ class SettingsActivity : Activity() {
         pendingAppearance = Appearance(draft.getString("theme") ?: "midnight", draft.getInt("accent"))
         appearanceEditor.restore(pendingAppearance, draft.getString("hex") ?: "#7DD3FC")
         appearanceEditor.setCustomExpanded(draft.getBoolean("custom_color_open"))
+        } finally { restoringDraft = false }
     }
 
     private fun presetFormat(id: Int): CurrencyFormat {

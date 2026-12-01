@@ -26,3 +26,20 @@ internal fun EditText.showCurrencyWhileEditing(format: () -> CurrencyFormat) {
         }
     })
 }
+
+/** Reject excess fractional digits, including paste and insertion in the middle.
+ * Keep deletion available so existing values can always be corrected. */
+internal fun EditText.limitCurrencyDecimals(format: () -> CurrencyFormat) {
+    filters = filters + android.text.InputFilter { source, start, end, dest, dstart, dend ->
+        if (start == end) return@InputFilter null
+        val currency = format()
+        val candidate = dest.substring(0, dstart) + source.subSequence(start, end) + dest.substring(dend)
+        val number = candidate.replace(currency.symbol, "").trim()
+        val separator = currency.decimalSeparator
+        val decimalIndex = number.indexOf(separator)
+        val invalid = decimalIndex >= 0 && (currency.fractionDigits == 0 ||
+            number.indexOf(separator, decimalIndex + 1) >= 0 ||
+            number.substring(decimalIndex + 1).count { it in '0'..'9' } > currency.fractionDigits)
+        if (invalid) dest.subSequence(dstart, dend) else null
+    }
+}

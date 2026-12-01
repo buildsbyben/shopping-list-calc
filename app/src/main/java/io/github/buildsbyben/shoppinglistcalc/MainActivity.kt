@@ -53,9 +53,6 @@ class MainActivity : Activity() {
     private var quickEditor: AlertDialog? = null
     private var quickEditorInput: EditText? = null
     private var quickEditorKind: String? = null
-    private var animateNextItem: ShoppingItem? = null
-    private var animatedCard: View? = null
-    private var pendingItemMotion: Runnable? = null
     private var itemScrollAnimator: android.animation.ValueAnimator? = null
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
@@ -225,7 +222,6 @@ class MainActivity : Activity() {
             item.order = nextOrder()
             item.qty = 1.0
             items.add(item)
-            animateNextItem = item
             saveItems()
             focusAfterRebuild = item
             rebuildList()
@@ -896,7 +892,6 @@ class MainActivity : Activity() {
             )
             card.setBackgroundColor(altBackground())
             list.addView(card, matchWrap(bottom(ShoppingStyle.ITEM_CARD_GAP_DP)))
-            animateItem(card, item)
 
             val topLine: LinearLayout = row()
             topLine.setGravity(Gravity.CENTER_VERTICAL)
@@ -934,6 +929,11 @@ class MainActivity : Activity() {
                 price.setText(priceStartText())
             } else {
                 price.setText(money.format(item.price))
+            }
+            if (!quickCentsEntry) {
+                price.limitCurrencyDecimals { money }
+                price.setSelectAllOnFocus(true)
+                price.tag = "direct-price"
             }
             fields.addView(inputBox(price), weightWrap(1f))
             itemInputs.add(ItemInput(item, price, 1))
@@ -1040,7 +1040,6 @@ class MainActivity : Activity() {
                     return@completeItem
                 }
                 item.inCart = true
-                animateNextItem = item
                 saveItems()
                 rebuildList()
                 recalc()
@@ -1084,7 +1083,6 @@ class MainActivity : Activity() {
         card.setPadding(dp(10), dp(7), dp(10), dp(7))
         card.setBackgroundColor(completedCardBg)
         list.addView(card, matchWrap(bottom(8)))
-        animateItem(card, item)
 
         val line: LinearLayout = row()
         line.setGravity(Gravity.CENTER_VERTICAL)
@@ -1105,7 +1103,6 @@ class MainActivity : Activity() {
 
         cart.setOnClickListener({ v ->
             item.inCart = false
-            animateNextItem = item
             saveItems()
             focusAfterRebuild = item
             rebuildList()
@@ -1183,7 +1180,6 @@ class MainActivity : Activity() {
         for (i in 0 until items.size) {
             items.get(i).order = (i + 1) * 10
         }
-        animateNextItem = item
         saveItems()
         return item
     }
@@ -1285,33 +1281,11 @@ class MainActivity : Activity() {
     }
 
     private fun cancelItemMotion() {
-        pendingItemMotion?.let { scroll.removeCallbacks(it) }
-        pendingItemMotion = null
         itemScrollAnimator?.cancel()
         itemScrollAnimator = null
-        animatedCard?.let { it.animate().cancel(); it.alpha = 1f }
-        animatedCard = null
     }
 
-    private fun animateItem(card: View, item: ShoppingItem) {
-        if (animateNextItem !== item) return
-        animateNextItem = null
-        animatedCard = card
-        // Added/reopened rows wait for their existing keyboard/focus callback.
-        // Completed rows have no input to focus, so reveal them after IME resize.
-        if (focusAfterRebuild !== item) {
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-                .hideSoftInputFromWindow(scroll.windowToken, 0)
-            val callback = Runnable {
-                pendingItemMotion = null
-                if (animatedCard === card) scrollCardIntoView(card, true)
-            }
-            pendingItemMotion = callback
-            scroll.postDelayed(callback, 260)
-        }
-    }
-
-    private fun scrollCardIntoView(card: View, fadeAfter: Boolean) {
+    private fun scrollCardIntoView(card: View) {
         if (!isCurrentItemView(card)) return
         itemScrollAnimator?.cancel()
         itemScrollAnimator = null
@@ -1323,18 +1297,8 @@ class MainActivity : Activity() {
         val maxScroll = (scrollContent.height + scroll.paddingTop + scroll.paddingBottom - scroll.height).coerceAtLeast(0)
         val target = desired.coerceIn(0, maxScroll)
         val enabled = motionEnabled()
-        fun finish() {
-            if (!fadeAfter || animatedCard !== card || !isCurrentItemView(card)) return
-            if (!enabled) { card.alpha = 1f; return }
-            // The scroll's final frame has positioned this card in the viewport.
-            val visible = Rect()
-            if (!card.getGlobalVisibleRect(visible) || visible.isEmpty) return
-            card.alpha = .25f
-            card.animate().alpha(1f).setDuration(300).start()
-        }
         if (!enabled || scroll.scrollY == target) {
             scroll.scrollTo(0, target)
-            finish()
             return
         }
         val animator = android.animation.ValueAnimator.ofInt(scroll.scrollY, target)
@@ -1343,11 +1307,8 @@ class MainActivity : Activity() {
         animator.interpolator = android.view.animation.DecelerateInterpolator()
         animator.addUpdateListener { scroll.scrollTo(0, it.animatedValue as Int) }
         animator.addListener(object : android.animation.AnimatorListenerAdapter() {
-            private var cancelled = false
-            override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (itemScrollAnimator === animator) itemScrollAnimator = null
-                if (!cancelled) finish()
             }
         })
         animator.start()
@@ -1499,7 +1460,7 @@ class MainActivity : Activity() {
     private fun focusAndShowKeyboard(input: EditText) {
         if (!isCurrentItemView(input)) return
         input.requestFocus()
-        input.setSelection(input.getText().length)
+        if (input.tag == "direct-price") input.selectAll() else input.setSelection(input.getText().length)
         scrollInputIntoView(input)
         val imm: InputMethodManager? = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager?
         if (imm != null) {
@@ -1514,7 +1475,7 @@ class MainActivity : Activity() {
                 pendingItemScroll = null
                 if (!isCurrentItemView(input)) return@Runnable
                 val itemCard = itemCardFor(input)
-                scrollCardIntoView(itemCard, animatedCard === itemCard)
+                scrollCardIntoView(itemCard)
             }
             pendingItemScroll = callback
             scroll.postDelayed(callback, 260)

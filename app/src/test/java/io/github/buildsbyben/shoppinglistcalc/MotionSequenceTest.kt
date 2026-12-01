@@ -39,49 +39,51 @@ class MotionSequenceTest {
     private fun field(a:MainActivity,n:String)=ReflectionHelpers.getField<View>(a,n)
     private fun button(a:MainActivity,text:String)=views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString()==text }
 
-    @Test fun checkedItemScrollsBeforeFadeAndSaveIsImmediate() {
-        val c=Robolectric.buildActivity(MainActivity::class.java).setup();val a=c.get()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+
+    @Test fun checkedItemStaysAtViewportAndPersistsImmediately() {
+        val c=Robolectric.buildActivity(MainActivity::class.java).setup(); val a=c.get()
         try {
-            layout(a.window.decorView);button(a,"☐").performClick();layout(a.window.decorView)
-            val loaded=arrayListOf<ShoppingItem>();ShoppingListStore(prefs).loadItems(loaded)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            layout(a.window.decorView); button(a,"☐").performClick(); layout(a.window.decorView)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            val loaded=arrayListOf<ShoppingItem>(); ShoppingListStore(prefs).loadItems(loaded)
             assertTrue(loaded.first { it.name=="Item 1" }.inCart)
-            val card=field(a,"animatedCard");assertEquals(1f,card.alpha,0f)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(270))
-            val animator=ReflectionHelpers.getField<ValueAnimator?>(a,"itemScrollAnimator")
-            assertNotNull("Long-list scroll must run before fade",animator)
-            assertEquals(1f,card.alpha,0f)
-            animator!!.end()
-            assertTrue((field(a,"scroll") as ScrollView).scrollY>0)
-            assertEquals(.25f,card.alpha,.01f)
+            assertEquals(0,(field(a,"scroll") as ScrollView).scrollY)
+            assertNull(ReflectionHelpers.getField<Any?>(a,"itemScrollAnimator"))
+            assertTrue(views(a.window.decorView).all { it.alpha == 1f })
         } finally { c.pause().stop().destroy() }
     }
 
-    @Test fun pausingCancelsScrollWithoutAStaleFade() {
-        val c=Robolectric.buildActivity(MainActivity::class.java).setup();val a=c.get()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-        layout(a.window.decorView);button(a,"☐").performClick();layout(a.window.decorView)
-        val card=field(a,"animatedCard")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(270))
-        val animator=ReflectionHelpers.getField<ValueAnimator?>(a,"itemScrollAnimator")
-        assertNotNull(animator)
-        c.pause();animator!!.end()
-        assertEquals(1f,card.alpha,0f)
-        assertNull(ReflectionHelpers.getField<Any?>(a,"animatedCard"))
-        c.stop().destroy()
+    @Test fun reopeningScrollsToEditableRowWithoutFadeAndPauseCancelsMotion() {
+        val c=Robolectric.buildActivity(MainActivity::class.java).setup(); val a=c.get()
+        try {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            layout(a.window.decorView);button(a,"☐").performClick();layout(a.window.decorView)
+            val scroll=field(a,"scroll") as ScrollView
+            scroll.scrollTo(0,5000); button(a,"☑").performClick(); layout(a.window.decorView)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+            val animator=ReflectionHelpers.getField<ValueAnimator?>(a,"itemScrollAnimator")
+            animator?.end() // Android may already reveal the newly focused editor.
+            assertTrue(scroll.scrollY < 5000)
+            assertTrue(views(a.window.decorView).all { it.alpha == 1f })
+            val loaded=arrayListOf<ShoppingItem>();ShoppingListStore(prefs).loadItems(loaded)
+            assertFalse(loaded.first { it.name=="Item 1" }.inCart)
+            c.pause();assertNull(ReflectionHelpers.getField<Any?>(a,"itemScrollAnimator"))
+        } finally { c.stop().destroy() }
     }
 
-    @Test fun disabledMotionRevealsCompletedItemWithoutFading() {
+    @Test fun disabledMotionStillReopensEditableRow() {
         Settings.Global.putFloat(app.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,0f)
         val c=Robolectric.buildActivity(MainActivity::class.java).setup();val a=c.get()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
         try {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             layout(a.window.decorView);button(a,"☐").performClick();layout(a.window.decorView)
-            val card=field(a,"animatedCard")
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
-            assertTrue((field(a,"scroll") as ScrollView).scrollY>0)
-            assertEquals(1f,card.alpha,0f)
+            val scroll=field(a,"scroll") as ScrollView;scroll.scrollTo(0,5000)
+            button(a,"☑").performClick();layout(a.window.decorView)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            assertTrue(scroll.scrollY < 5000)
             assertNull(ReflectionHelpers.getField<Any?>(a,"itemScrollAnimator"))
-        } finally { c.pause().stop().destroy();Settings.Global.putFloat(app.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f) }
+            assertTrue(views(a.window.decorView).all { it.alpha == 1f })
+        } finally { c.pause().stop().destroy() }
     }
 }

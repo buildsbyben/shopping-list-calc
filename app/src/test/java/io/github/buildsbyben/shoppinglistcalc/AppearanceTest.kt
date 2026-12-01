@@ -65,7 +65,7 @@ class AppearanceTest {
                 assertNull(ShadowAlertDialog.getLatestAlertDialog())
             }
             fun back() { ReflectionHelpers.callInstanceMethod<Unit>(a,"goBack") }
-            fun save() { views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString()=="Save" }.performClick() }
+            fun save() { views(a.window.decorView).filterIsInstance<Button>().first { it.text.toString()=="Save appearance" }.performClick() }
             open()
             var fields=views(a.window.decorView)
             fields.filterIsInstance<Spinner>().single().setSelection(2);shadowOf(Looper.getMainLooper()).idle()

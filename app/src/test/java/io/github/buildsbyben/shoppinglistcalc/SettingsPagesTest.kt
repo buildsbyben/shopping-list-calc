@@ -28,6 +28,24 @@ class SettingsPagesTest {
     private fun select(a:SettingsActivity,n:String,i:Int) { val g=ReflectionHelpers.getField<RadioGroup>(a,n);g.check(g.getChildAt(i).id) }
     private fun page(a:SettingsActivity)=ReflectionHelpers.getField<String>(a,"currentPage")
 
+    @Test fun instantChoicesPersistAndCustomDraftBackDoesNotUndoPreset() {
+        var c=Robolectric.buildActivity(SettingsActivity::class.java).setup();var a=c.get()
+        click(a,"Money");select(a,"currencyChoices",1)
+        assertEquals("€",ShoppingListStore(prefs()).currencyFormat().symbol)
+        assertFalse(views(a.window.decorView).filterIsInstance<Button>().any { it.visibility == View.VISIBLE && it.text.startsWith("Save") })
+        select(a,"currencyChoices",4);field(a,"symbol").setText("XYZ")
+        val state=Bundle();c.saveInstanceState(state).pause().stop().destroy()
+        c=Robolectric.buildActivity(SettingsActivity::class.java).create(state).start().restoreInstanceState(state).resume().visible();a=c.get()
+        try {
+            click(a,"‹ Back");assertEquals("€",ShoppingListStore(prefs()).currencyFormat().symbol)
+            click(a,"Money");assertEquals(1,ReflectionHelpers.getField<RadioGroup>(a,"currencyChoices").let { it.indexOfChild(it.findViewById(it.checkedRadioButtonId)) })
+            click(a,"‹ Back");click(a,"Item entry");select(a,"priceChoices",1)
+            assertTrue(ShoppingListStore(prefs()).quickCentsEntry())
+            click(a,"‹ Back");assertTrue(ShoppingListStore(prefs()).quickCentsEntry())
+            assertEquals("untouched",prefs().getString("items",null))
+        } finally { c.pause().stop().destroy() }
+    }
+
     @Test fun budgetShowsCurrencyWhileTypingWithoutSavingOrRounding() {
         val c=Robolectric.buildActivity(SettingsActivity::class.java).setup();val a=c.get()
         try {
@@ -39,7 +57,7 @@ class SettingsPagesTest {
             assertEquals("$1250.07",input.text.toString());assertEquals(3,input.selectionStart)
             assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
             input.setText("$");assertEquals("",input.text.toString())
-            input.setText("150");click(a,"Money");select(a,"currencyChoices",1);click(a,"Save")
+            input.setText("150");click(a,"Money");select(a,"currencyChoices",1);click(a,"‹ Back")
             input.setText("150,5");assertEquals("€150,5",input.text.toString())
             click(a,"Save");assertEquals(150.5,ShoppingListStore(prefs()).budget(),.001)
         } finally { c.pause().stop().destroy() }
@@ -70,7 +88,7 @@ class SettingsPagesTest {
             assertTrue(names.indexOfFirst{it.startsWith("Item entry")} < names.indexOfFirst{it.startsWith("Appearance")})
             assertFalse(views(a.window.decorView).filterIsInstance<TextView>().any{it.text.toString()=="Weight unit"})
             field(a,"budgetInput").setText("125.50")
-            click(a,"Item entry");select(a,"weightChoices",3);select(a,"flowChoices",1);click(a,"Save")
+            click(a,"Item entry");select(a,"weightChoices",3);select(a,"flowChoices",1);click(a,"‹ Back")
             assertEquals("root",page(a));assertEquals("$125.50",field(a,"budgetInput").text.toString())
             assertEquals("g",ShoppingListStore(prefs()).weightUnit());assertTrue(ShoppingListStore(prefs()).quickEntry())
             assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
@@ -85,8 +103,8 @@ class SettingsPagesTest {
         try {
             field(a,"budgetInput").setText("")
             click(a,"Money");select(a,"currencyChoices",1);click(a,"‹ Back")
-            assertEquals("",field(a,"budgetInput").text.toString());assertEquals("$",ShoppingListStore(prefs()).currencyFormat().symbol)
-            click(a,"Money");select(a,"currencyChoices",1);click(a,"Save")
+            assertEquals("",field(a,"budgetInput").text.toString());assertEquals("€",ShoppingListStore(prefs()).currencyFormat().symbol)
+            click(a,"Money");select(a,"currencyChoices",1);click(a,"‹ Back")
             assertEquals("€",ShoppingListStore(prefs()).currencyFormat().symbol)
             assertEquals("",field(a,"budgetInput").text.toString());assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
             click(a,"Save");assertEquals(0.0,ShoppingListStore(prefs()).budget(),0.0)
