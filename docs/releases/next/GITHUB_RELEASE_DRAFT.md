@@ -24,6 +24,8 @@ Still offline, with no accounts, ads, analytics or cloud sync. File import/expor
 
 Thank you to [@StrongTheDev](https://github.com/StrongTheDev) (Agani Daniel .S) for the optional full-detail saved lists in [PR #8](https://github.com/buildsbyben/shopping-list-calc/pull/8): per-list selection, structured storage, prices, quantities, weight mode, and the original tests. The Kotlin integration in [PR #18](https://github.com/buildsbyben/shopping-list-calc/pull/18) retains all three original commits with their authorship and all 15 contributor tests unchanged. Follow-up integration work added compatibility corrections and regression coverage.
 
+Thank you to [@midvella](https://github.com/midvella) for reporting the reorder-items crash and providing the reproduction video in [issue #21](https://github.com/buildsbyben/shopping-list-calc/issues/21). The canceled/rejected-drop fix is included in this update.
+
 ## Updating
 
 The production release will update the existing stable app using its established signing key. The separate TEST app and its data remain separate. Do not uninstall to upgrade.

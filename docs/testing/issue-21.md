@@ -1,5 +1,7 @@
 # Issue 21: rejected reorder drop
 
+Reported by [@midvella](https://github.com/midvella) in [issue #21](https://github.com/buildsbyben/shopping-list-calc/issues/21), including a reproduction video. Credit is for the bug report, not authorship of the fix.
+
 ## Reproduction and cause
 
 Baseline source `9b912d2b9aea38c6c0fbfe6f32dae3974119e718`, Android 15/API35 x86_64 emulator. Add two rows, choose Reorder items, long-press a row and drop onto the summary/header above the list. Baseline crashes with `java.util.ConcurrentModificationException` in `ViewGroup.dispatchDragEvent` while processing ACTION_DRAG_ENDED.

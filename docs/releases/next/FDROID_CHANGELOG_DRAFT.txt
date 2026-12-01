@@ -3,5 +3,5 @@ Four themes and custom accents, including menus and dialogs.
 Simpler Settings with automatic quick-choice saves and compact Save buttons that keep your page open.
 Tap Tax or Remaining for quick edits.
 Reopen checked items to edit; no list fades.
-Fixed canceled/rejected reorder crashes, comma-decimal typing and quick entry for 0–3 decimal places.
+Fixed reorder crashes (reported by @midvella), comma-decimal typing and quick entry for 0–3 decimal places.
 Still offline: no accounts, ads or tracking.
