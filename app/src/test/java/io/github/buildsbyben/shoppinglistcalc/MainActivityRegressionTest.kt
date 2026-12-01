@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.os.Looper
 import android.content.Context
 import android.view.View
+import android.view.DragEvent
+import android.widget.LinearLayout
+import org.robolectric.util.ReflectionHelpers
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -261,6 +264,53 @@ class MainActivityRegressionTest {
         store.saveSettings(10.0, 5.0)
         controller.resume()
         assertTrue(screen().filterIsInstance<TextView>().any { it.text.toString() == "1,10 EUR" })
+    }
+
+
+    private fun dragEvent(action: Int, state: Any): DragEvent =
+        ReflectionHelpers.callConstructor(DragEvent::class.java).also {
+            ReflectionHelpers.setField(it, "mAction", action)
+            ReflectionHelpers.setField(it, "mLocalState", state)
+        }
+
+    private fun canceledDragFixture(): Triple<LinearLayout, View, Any> {
+        seed("Milk", "Milk", "Bread")
+        launch()
+        controller.visible()
+        chooseAction("Reorder items")
+        val rows = ReflectionHelpers.getField<LinearLayout>(activity, "list")
+        val staged = ReflectionHelpers.getField<ArrayList<ShoppingItem>>(activity, "reorderItems")
+        val row = rows.getChildAt(2)
+        val dragClass = MainActivity::class.java.declaredClasses.first { it.simpleName == "ReorderDrag" }
+        val drag = dragClass.declaredConstructors.single().apply { isAccessible = true }
+            .newInstance(row, staged[1])
+        val placeholder = ReflectionHelpers.callInstanceMethod<View>(activity, "reorderPlaceholder")
+        ReflectionHelpers.setField(drag, "placeholder", placeholder)
+        rows.dispatchDragEvent(dragEvent(DragEvent.ACTION_DRAG_STARTED, drag))
+        rows.removeView(row)
+        // Move the marker to the end, then drop outside every accepting target.
+        rows.addView(placeholder)
+        return Triple(rows, row, drag)
+    }
+
+    @Test fun rejectedDropDispatchDoesNotMutateAndroidDragTargetsAndRestoresOriginalOrder() {
+        val (rows, row, drag) = canceledDragFixture()
+        rows.dispatchDragEvent(dragEvent(DragEvent.ACTION_DRAG_ENDED, drag))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(row, rows.getChildAt(2))
+        assertEquals(4, rows.childCount)
+        button("Save").performClick()
+        assertEquals(listOf(1.0, 2.0, 3.0), loaded().map { it.price })
+    }
+
+    @Test fun pendingCanceledDragCleanupDoesNotRestoreRowsAfterLeavingReorderMode() {
+        val (rows, _, drag) = canceledDragFixture()
+        rows.dispatchDragEvent(dragEvent(DragEvent.ACTION_DRAG_ENDED, drag))
+        button("Cancel").performClick()
+        val children = (0 until rows.childCount).map { rows.getChildAt(it) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(children, (0 until rows.childCount).map { rows.getChildAt(it) })
+        assertEquals(listOf(1.0, 2.0, 3.0), loaded().map { it.price })
     }
 
     @Test fun reorderSaveAndCancelPreserveDuplicateIdentity() {

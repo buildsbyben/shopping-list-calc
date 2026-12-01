@@ -745,11 +745,25 @@ class MainActivity : Activity() {
         }
         if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
             stopReorderAutoScroll()
-            if (!drag.finished && rows.indexOfChild(drag.placeholder) >= 0) {
-                val destination: Int = rows.indexOfChild(drag.placeholder)
-                rows.removeView(drag.placeholder)
-                rows.addView(drag.row, destination)
+            if (!drag.finished && drag.placeholder.parent === rows) {
+                // Android is iterating its interested-child set during ENDED.
+                // Adding a drag-aware row here mutates that set and crashes a
+                // rejected drop (for example, over the totals/header area).
                 drag.finished = true
+                val staged = reorderItems
+                rows.post {
+                    // Save/Cancel, recreation or another rebuild may have
+                    // replaced this hierarchy before the queued cleanup runs.
+                    if (reordering && reorderItems === staged &&
+                            drag.placeholder.parent === rows && drag.row.parent == null) {
+                        val originalIndex = staged?.indexOf(drag.item) ?: -1
+                        if (originalIndex >= 0) {
+                            rows.removeView(drag.placeholder)
+                            // A rejected drop must not change the staged order.
+                            rows.addView(drag.row, originalIndex + 1)
+                        }
+                    }
+                }
             }
             return true
         }
