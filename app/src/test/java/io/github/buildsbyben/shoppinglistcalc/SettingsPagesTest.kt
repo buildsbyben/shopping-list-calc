@@ -28,6 +28,41 @@ class SettingsPagesTest {
     private fun select(a:SettingsActivity,n:String,i:Int) { val g=ReflectionHelpers.getField<RadioGroup>(a,n);g.check(g.getChildAt(i).id) }
     private fun page(a:SettingsActivity)=ReflectionHelpers.getField<String>(a,"currentPage")
 
+    @Test fun budgetShowsCurrencyWhileTypingWithoutSavingOrRounding() {
+        val c=Robolectric.buildActivity(SettingsActivity::class.java).setup();val a=c.get()
+        try {
+            val input=field(a,"budgetInput")
+            input.setText("150");assertEquals("$150",input.text.toString())
+            input.setText("150.");assertEquals("$150.",input.text.toString())
+            input.setText("150.07");assertEquals("$150.07",input.text.toString())
+            input.setSelection(2);input.text.insert(2,"2")
+            assertEquals("$1250.07",input.text.toString());assertEquals(3,input.selectionStart)
+            assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
+            input.setText("$");assertEquals("",input.text.toString())
+            input.setText("150");click(a,"Money");select(a,"currencyChoices",1);click(a,"Save")
+            input.setText("150,5");assertEquals("€150,5",input.text.toString())
+            click(a,"Save");assertEquals(150.5,ShoppingListStore(prefs()).budget(),.001)
+        } finally { c.pause().stop().destroy() }
+    }
+
+    @Test fun customColorDisclosureSurvivesRotationAndInvalidHexIsRevealed() {
+        var c=Robolectric.buildActivity(SettingsActivity::class.java).setup();var a=c.get()
+        click(a,"Appearance")
+        var editor=ReflectionHelpers.getField<AppearanceEditor>(a,"appearanceEditor")
+        assertFalse(editor.customExpanded)
+        click(a,"Custom color");assertTrue(editor.customExpanded)
+        val state=Bundle();c.saveInstanceState(state).pause().stop().destroy()
+        c=Robolectric.buildActivity(SettingsActivity::class.java).create(state).start().restoreInstanceState(state).resume().visible();a=c.get()
+        try {
+            shadowOf(Looper.getMainLooper()).idle()
+            editor=ReflectionHelpers.getField(a,"appearanceEditor")
+            assertTrue(editor.customExpanded)
+            views(a.window.decorView).filterIsInstance<EditText>().single().setText("#12")
+            click(a,"Custom color");assertFalse(editor.customExpanded)
+            click(a,"Save");assertTrue(editor.customExpanded);assertEquals("appearance",page(a))
+        } finally { c.pause().stop().destroy() }
+    }
+
     @Test fun homeOrderAndScopedEntrySavePreserveBudgetDraft() {
         val c=Robolectric.buildActivity(SettingsActivity::class.java).setup();val a=c.get()
         try {
@@ -36,7 +71,7 @@ class SettingsPagesTest {
             assertFalse(views(a.window.decorView).filterIsInstance<TextView>().any{it.text.toString()=="Weight unit"})
             field(a,"budgetInput").setText("125.50")
             click(a,"Item entry");select(a,"weightChoices",3);select(a,"flowChoices",1);click(a,"Save")
-            assertEquals("root",page(a));assertEquals("125.50",field(a,"budgetInput").text.toString())
+            assertEquals("root",page(a));assertEquals("$125.50",field(a,"budgetInput").text.toString())
             assertEquals("g",ShoppingListStore(prefs()).weightUnit());assertTrue(ShoppingListStore(prefs()).quickEntry())
             assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
             click(a,"About");click(a,"‹ Back");assertEquals("root",page(a))
@@ -70,7 +105,7 @@ class SettingsPagesTest {
             assertEquals("appearance",page(a))
             assertEquals("#12",views(a.window.decorView).filterIsInstance<EditText>().single().text.toString())
             click(a,"Save");assertEquals("appearance",page(a));assertEquals(Appearance(),Appearance.read(prefs()))
-            click(a,"‹ Back");assertEquals("root",page(a));assertEquals("321.09",field(a,"budgetInput").text.toString())
+            click(a,"‹ Back");assertEquals("root",page(a));assertEquals("$321.09",field(a,"budgetInput").text.toString())
             assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
         } finally { c.pause().stop().destroy() }
     }

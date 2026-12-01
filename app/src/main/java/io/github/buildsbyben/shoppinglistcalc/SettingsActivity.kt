@@ -121,7 +121,6 @@ class SettingsActivity : Activity() {
         page("money") { addCurrencySettings() }
         page("entry") { addEntrySettings() }
         page("appearance") {
-            rows.addView(label("Preview your colors here. Save applies them; Back discards changes.", 14, muted, false))
             appearanceEditor = AppearanceEditor(this, pendingAppearance)
             rows.addView(appearanceEditor.view)
         }
@@ -313,6 +312,28 @@ class SettingsActivity : Activity() {
         // Request a decimal keyboard without filtering formatted currency text.
         // setInputType would install a digits-only listener and strip symbols/separators.
         budgetInput.setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        // Keep the currency visible while allowing incomplete decimals and normal editing.
+        // Do not round or regroup on each keystroke: that would move the caret or eat decimals.
+        var decoratingBudget = false
+        budgetInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(value: android.text.Editable?) {
+                if (decoratingBudget || value == null) return
+                val raw = value.toString()
+                val symbol = budgetFormat.symbol
+                val number = if (symbol.isEmpty()) raw else raw.replace(symbol, "")
+                val decorated = if (number.isBlank()) "" else if (budgetFormat.symbolAfter) number + symbol else symbol + number
+                if (raw == decorated) return
+                val caret = budgetInput.selectionStart.coerceAtLeast(0)
+                val numericCaret = if (symbol.isEmpty()) caret else raw.take(caret).replace(symbol, "").length
+                decoratingBudget = true
+                value.replace(0, value.length, decorated)
+                val offset = if (budgetFormat.symbolAfter || decorated.isEmpty()) 0 else symbol.length
+                budgetInput.setSelection((numericCaret + offset).coerceIn(0, decorated.length))
+                decoratingBudget = false
+            }
+        })
         budgetField.addView(budgetInput, top(5))
 
         val taxParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -465,6 +486,7 @@ class SettingsActivity : Activity() {
         putString("theme", appearanceEditor.draft.theme)
         putInt("accent", appearanceEditor.draft.color)
         putString("hex", appearanceEditor.rawHex)
+        putBoolean("custom_color_open", appearanceEditor.customExpanded)
     }
 
     private fun restoreDraft(draft: Bundle) {
@@ -477,6 +499,7 @@ class SettingsActivity : Activity() {
         budgetInput.setText(draft.getString("field_1"))
         pendingAppearance = Appearance(draft.getString("theme") ?: "midnight", draft.getInt("accent"))
         appearanceEditor.restore(pendingAppearance, draft.getString("hex") ?: "#7DD3FC")
+        appearanceEditor.setCustomExpanded(draft.getBoolean("custom_color_open"))
     }
 
     private fun presetFormat(id: Int): CurrencyFormat {

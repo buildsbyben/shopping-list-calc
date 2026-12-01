@@ -72,7 +72,7 @@ class AppearanceTest {
             fields.filterIsInstance<EditText>().single().setText("#000000")
             back()
             assertEquals(Appearance(),Appearance.read(prefs()))
-            assertEquals("123.45",budget.text.toString())
+            assertEquals("$123.45",budget.text.toString())
             open();fields=views(a.window.decorView)
             fields.filterIsInstance<Spinner>().single().setSelection(3);shadowOf(Looper.getMainLooper()).idle()
             val hex=fields.filterIsInstance<EditText>().single();hex.setText("oops");save()
