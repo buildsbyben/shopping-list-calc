@@ -42,6 +42,13 @@ android {
             applicationIdSuffix ".dev"
             versionNameSuffix "-dev"
         }
+        preview {
+            initWith debug
+            applicationIdSuffix ".issue21"
+            versionNameSuffix "-test.1"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['debug']
+        }
         release {
             // F-Droid rebuilds unsigned APKs and verifies the developer signature.
             // Local release builds use this signing config only when supplied.
@@ -70,9 +77,21 @@ android {
     }
 }
 
+// Reusable local tester: retain the identity of the first Issue21 phone build.
+// Production version metadata stays unchanged until the release scope is final.
+androidComponents {
+    onVariants(selector().withBuildType("preview")) { variant ->
+        variant.outputs.each { output ->
+            output.versionCode.set(22)
+            output.versionName.set("2.4-test.1")
+        }
+    }
+}
+
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation "org.json:json:20231013"
 }
 
 apply from: rootProject.file('gradle/release-apk-alignment.gradle')
