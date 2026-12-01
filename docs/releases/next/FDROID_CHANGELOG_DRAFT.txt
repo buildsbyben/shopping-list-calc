@@ -1,0 +1,7 @@
+Optionally save prices, quantities and weight mode with your lists.
+Choose four themes and custom accents, now used by menus and dialogs.
+Simpler Settings: automatic saves for quick choices and compact Save buttons that keep your page open.
+Tap Tax or Remaining for quick edits.
+Reopening a checked item returns to its editable row; no list fades.
+Fixed canceled/rejected reorder crashes and improved direct-price editing.
+Still offline, with no accounts, ads or tracking.
