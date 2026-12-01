@@ -66,11 +66,13 @@ class SettingsActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
         applyAppearanceBars(appearance)
+        state?.let { saved -> pageScroll.post { pageScroll.scrollTo(0, saved.getInt("settings_scroll")) } }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBundle("settings_draft", captureDraft())
         outState.putString("settings_page", currentPage)
+        outState.putInt("settings_scroll", pageScroll.scrollY)
         pageEntry?.let { outState.putBundle("page_entry", it) }
         super.onSaveInstanceState(outState)
     }
@@ -93,14 +95,21 @@ class SettingsActivity : Activity() {
     private fun render() {
         val screen = column().apply { setBackgroundColor(bg) }
         val header = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        backButton = button("Back to list").apply { setOnClickListener { goBack() } }
-        header.addView(backButton)
-        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val navigationRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        backButton = button("Back to list").apply {
+            isAllCaps = false
+            textSize = 13f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, dp(4), 0)
+            setOnClickListener { goBack() }
+        }
+        navigationRow.addView(backButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        saveButton = compactSaveButton("Save").apply { setOnClickListener { saveCurrentPage() } }
+        navigationRow.addView(saveButton)
+        header.addView(navigationRow)
         pageTitle = label("Settings", 26, text, true)
-        titleRow.addView(pageTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        saveButton = primaryButton("Save").apply { setOnClickListener { saveCurrentPage() } }
-        titleRow.addView(saveButton)
-        header.addView(titleRow)
+        header.addView(pageTitle)
         screen.addView(header)
         pageScroll = ScrollView(this).apply { setBackgroundColor(bg) }
         screen.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -111,7 +120,15 @@ class SettingsActivity : Activity() {
             content()
         }
         page("root") {
-            section("Budget and tax")
+            val budgetHeading = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, dp(7))
+            }
+            budgetHeading.addView(label("Budget and tax", 16, text, true), LinearLayout.LayoutParams(0, -2, 1f))
+            budgetHeading.addView(compactSaveButton("Save budget & tax").apply {
+                setOnClickListener { saveCurrentPage() }
+            })
+            rows.addView(budgetHeading)
             addBudgetAndTaxSettings()
             section("Preferences")
             menuItem("Money & currency", "Currency, symbol and number formatting", "money")
@@ -221,11 +238,9 @@ class SettingsActivity : Activity() {
 
     private fun saveCurrentPage() {
         if (!saveSection(currentPage)) return
-        if(currentPage == "root") { finish(); return }
-        val refresh = currentPage == "appearance" && appearance != pendingAppearance
-        pageEntry = null
-        showPage("root", if (refresh) 0 else -1)
-        if(refresh) recreate()
+        // A save establishes the new Back/cancel baseline, without leaving this page.
+        pageEntry = if (currentPage == "root") null else captureDraft()
+        if (currentPage == "appearance" && appearance != pendingAppearance) recreate()
     }
 
     private fun addEntrySettings() {
@@ -357,9 +372,6 @@ class SettingsActivity : Activity() {
         fields.addView(budgetField, budgetParams)
         settingsCard.addView(fields)
 
-        settingsCard.addView(primaryButton("Save budget & tax").apply {
-            setOnClickListener { saveCurrentPage() }
-        }, top(12))
         rows.addView(settingsCard)
     }
 
@@ -673,15 +685,23 @@ class SettingsActivity : Activity() {
         return b
     }
 
-    private fun primaryButton(value: String?): Button {
-        val b = Button(this)
-        b.setText(value)
-        b.setTextColor(Appearance.onColor(appearance.color))
-        b.setTextSize(15f)
-        b.setGravity(Gravity.CENTER)
-        b.setBackgroundColor(appearance.color)
-        b.setPadding(dp(16), dp(8), dp(16), dp(8))
-        return b
+    private fun compactSaveButton(value: String): Button = Button(this).apply {
+        text = value
+        isAllCaps = false
+        textSize = 12f
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        gravity = Gravity.CENTER
+        setTextColor(Appearance.onColor(appearance.color))
+        // Compact visible surface, with the full 48dp touch target retained.
+        background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+            setColor(appearance.color)
+            cornerRadius = dp(6).toFloat()
+        }, 0, dp(8), 0, dp(8))
+        setPadding(dp(10), 0, dp(10), 0)
+        layoutParams = LinearLayout.LayoutParams(-2, dp(48))
     }
 
     private fun column(): LinearLayout {

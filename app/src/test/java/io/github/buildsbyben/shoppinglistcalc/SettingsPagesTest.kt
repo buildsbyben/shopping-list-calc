@@ -23,10 +23,36 @@ class SettingsPagesTest {
     private fun prefs()=RuntimeEnvironment.getApplication().getSharedPreferences("shopping_calc",Context.MODE_PRIVATE)
     @Before fun clear() { prefs().edit().clear().putFloat("budget",50f).putString("items","untouched").commit() }
     private fun views(root:View):List<View> = listOf(root)+if(root is ViewGroup)(0 until root.childCount).flatMap{views(root.getChildAt(it))} else emptyList()
-    private fun click(a:SettingsActivity,prefix:String) { views(a.window.decorView).filterIsInstance<Button>().first{it.text.toString().startsWith(prefix)}.performClick();shadowOf(Looper.getMainLooper()).idle() }
+    private fun click(a:SettingsActivity,prefix:String) { views(a.window.decorView).filterIsInstance<Button>().first{it.visibility == View.VISIBLE && it.text.toString().startsWith(prefix)}.performClick();shadowOf(Looper.getMainLooper()).idle() }
     private fun field(a:SettingsActivity,n:String)=ReflectionHelpers.getField<EditText>(a,n)
     private fun select(a:SettingsActivity,n:String,i:Int) { val g=ReflectionHelpers.getField<RadioGroup>(a,n);g.check(g.getChildAt(i).id) }
     private fun page(a:SettingsActivity)=ReflectionHelpers.getField<String>(a,"currentPage")
+
+    @Test fun appearanceSaveStaysOnPageAndBackDiscardsOnlyLaterEdits() {
+        var c=Robolectric.buildActivity(SettingsActivity::class.java).setup();var a=c.get()
+        field(a,"budgetInput").setText("321.09")
+        click(a,"Appearance")
+        views(a.window.decorView).filterIsInstance<EditText>().single().setText("#123456")
+        click(a,"Save appearance")
+        assertEquals("appearance",page(a))
+        assertEquals(android.graphics.Color.parseColor("#123456"),Appearance.read(prefs()).color)
+        // Recreate as Android does when the applied palette changes.
+        val state=Bundle();c.saveInstanceState(state).pause().stop().destroy()
+        c=Robolectric.buildActivity(SettingsActivity::class.java).create(state).start().restoreInstanceState(state).resume().visible();a=c.get()
+        try {
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("appearance",page(a));assertFalse(a.isFinishing)
+            assertEquals("$321.09",field(a,"budgetInput").text.toString())
+            assertEquals(50.0,ShoppingListStore(prefs()).budget(),0.0)
+            views(a.window.decorView).filterIsInstance<EditText>().single().setText("#654321")
+            click(a,"‹ Back");click(a,"Appearance")
+            assertEquals("#123456",views(a.window.decorView).filterIsInstance<EditText>().single().text.toString())
+            click(a,"Save appearance");assertEquals("appearance",page(a))
+            click(a,"‹ Back");click(a,"Save budget")
+            assertEquals("root",page(a));assertFalse(a.isFinishing)
+            assertEquals(321.09,ShoppingListStore(prefs()).budget(),.001)
+        } finally { c.pause().stop().destroy() }
+    }
 
     @Test fun instantChoicesPersistAndCustomDraftBackDoesNotUndoPreset() {
         var c=Robolectric.buildActivity(SettingsActivity::class.java).setup();var a=c.get()
