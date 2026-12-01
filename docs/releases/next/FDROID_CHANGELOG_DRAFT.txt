@@ -1,4 +1,4 @@
-Optionally save prices, quantities and weight mode with lists.
+Save list prices, quantities and weight mode—thanks @StrongTheDev!
 Four themes and custom accents, including menus and dialogs.
 Simpler Settings with automatic quick-choice saves and compact Save buttons that keep your page open.
 Tap Tax or Remaining for quick edits.

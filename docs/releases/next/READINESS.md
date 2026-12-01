@@ -84,7 +84,7 @@ Both paths existed in the earlier Kotlin activity history; they are not evidence
 ## Prepared materials
 
 - `GITHUB_RELEASE_DRAFT.md`: concise feature/fix summary and upgrade notes.
-- `FDROID_CHANGELOG_DRAFT.txt`:456 characters, within500-character budget.
+- `FDROID_CHANGELOG_DRAFT.txt`:460 characters, within500-character budget.
 - `FDROID_DESCRIPTION_DRAFT.txt` and `README_UPDATE_DRAFT.md`: corrected next-release descriptions.
 - Four unedited840×1680 emulator screenshots: Light/blue shopping, Slate/purple shopping, Paper Settings, and Appearance. All shopping content is synthetic. These are drafts until the corrected final candidate is reviewed.
 
@@ -97,3 +97,7 @@ Both paths existed in the earlier Kotlin activity history; they are not evidence
 ## Cleanup
 
 The temporary audit/screenshot fixture was restored byte-for-byte to the emulator's original preferences. No audit price or palette changes remain in that test installation. The owned emulator was stopped. Public README/Fastlane metadata and screenshots were not replaced; all proposed release materials are kept together under this draft directory.
+
+## Contributor credit and PR integration
+
+Ben requested explicit StrongTheDev credit and closure of the two open feature PRs with this release. Verified both PR heads and all three original contributor commits remain ancestors of test.11; all15 original tests and their shared-preferences helper are unchanged. GitHub/F-Droid drafts now name the contributor. See [the integration plan](PR_INTEGRATION_PLAN.md) for preserving ancestry and checking both PR states after main integration. No PR was closed or merged during this preparation.
