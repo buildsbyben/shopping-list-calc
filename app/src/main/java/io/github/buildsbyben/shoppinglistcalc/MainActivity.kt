@@ -50,6 +50,11 @@ class MainActivity : Activity() {
     private lateinit var remainingView: TextView
     private lateinit var addButton: Button
     private lateinit var menuButton: Button
+    private var quickEditor: AlertDialog? = null
+    private var quickEditorInput: EditText? = null
+    private var quickEditorKind: String? = null
+    private var animateNextItem: ShoppingItem? = null
+    private var animatedCard: View? = null
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
     private var pendingItemScroll: Runnable? = null
@@ -105,6 +110,15 @@ class MainActivity : Activity() {
         rebuildList()
         recalc()
         applyAppearanceBars(appearance)
+        savedInstanceState?.getString("quick_editor")?.let { kind ->
+            if (kind == "budget" || kind == "tax") showQuickEditor(kind, savedInstanceState.getString("quick_editor_text"))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        quickEditorKind?.let { outState.putString("quick_editor", it) }
+        quickEditorInput?.let { outState.putString("quick_editor_text", it.text.toString()) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -120,12 +134,15 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
         super.onPause()
     }
 
     override fun onDestroy() {
+        quickEditor?.dismiss()
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
         super.onDestroy()
@@ -198,14 +215,15 @@ class MainActivity : Activity() {
         summaryGrid.setGravity(Gravity.CENTER_VERTICAL)
         summary.addView(summaryGrid, matchWrap(top(6)))
         subtotalView = metric(summaryGrid, "Subtotal")
-        taxView = metric(summaryGrid, "Tax")
-        remainingView = metric(summaryGrid, "Remaining")
+        taxView = metric(summaryGrid, "Tax", "tax")
+        remainingView = metric(summaryGrid, "Remaining", "budget")
 
         add.setOnClickListener({ v ->
             val item: ShoppingItem = ShoppingItem()
             item.order = nextOrder()
             item.qty = 1.0
             items.add(item)
+            animateNextItem = item
             saveItems()
             focusAfterRebuild = item
             rebuildList()
@@ -829,6 +847,7 @@ class MainActivity : Activity() {
     }
 
     private fun rebuildList() {
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         rebuilding = true
         if (reordering) {
@@ -864,6 +883,7 @@ class MainActivity : Activity() {
             )
             card.setBackgroundColor(altBackground())
             list.addView(card, matchWrap(bottom(ShoppingStyle.ITEM_CARD_GAP_DP)))
+            animateItem(card, item)
 
             val topLine: LinearLayout = row()
             topLine.setGravity(Gravity.CENTER_VERTICAL)
@@ -1007,6 +1027,7 @@ class MainActivity : Activity() {
                     return@completeItem
                 }
                 item.inCart = true
+                animateNextItem = item
                 saveItems()
                 rebuildList()
                 recalc()
@@ -1050,6 +1071,7 @@ class MainActivity : Activity() {
         card.setPadding(dp(10), dp(7), dp(10), dp(7))
         card.setBackgroundColor(completedCardBg)
         list.addView(card, matchWrap(bottom(8)))
+        animateItem(card, item)
 
         val line: LinearLayout = row()
         line.setGravity(Gravity.CENTER_VERTICAL)
@@ -1070,6 +1092,7 @@ class MainActivity : Activity() {
 
         cart.setOnClickListener({ v ->
             item.inCart = false
+            animateNextItem = item
             saveItems()
             focusAfterRebuild = item
             rebuildList()
@@ -1147,6 +1170,7 @@ class MainActivity : Activity() {
         for (i in 0 until items.size) {
             items.get(i).order = (i + 1) * 10
         }
+        animateNextItem = item
         saveItems()
         return item
     }
@@ -1167,15 +1191,100 @@ class MainActivity : Activity() {
         totalView.setText(money.format(totals.total))
         remainingView.setText(if (budget > 0) money.format(budget - totals.total) else "--")
         remainingView.setTextColor(if (budget > 0 && budget - totals.total < 0) danger else text)
+        (remainingView.parent as View).contentDescription = "Edit total budget. " +
+            (if (budget > 0) "Budget ${money.format(budget)}. Remaining ${remainingView.text}" else "No budget set")
+        (taxView.parent as View).contentDescription = "Edit tax rate. ${trimNumber(taxRate)} percent. Tax ${taxView.text}"
     }
 
-    private fun metric(parent: LinearLayout, label: String): TextView {
+    private fun metric(parent: LinearLayout, label: String, editor: String? = null): TextView {
         val box: LinearLayout = column()
         val value: TextView = label("\$0.00", 16, text, true)
-        box.addView(label(label, 12, muted, false))
+        box.addView(label(if (editor == null) label else "$label ✎", 12, muted, false))
         box.addView(value)
+        if (editor != null) {
+            box.minimumHeight = dp(48)
+            box.gravity = Gravity.CENTER_VERTICAL
+            box.isFocusable = true
+            box.setOnClickListener { showQuickEditor(editor) }
+            val ripple = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            if (ripple.resourceId != 0) box.foreground = getDrawable(ripple.resourceId)
+            box.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = "android.widget.Button"
+                }
+            }
+        }
         parent.addView(box, weightWrap(1f))
         return value
+    }
+
+    private fun showQuickEditor(kind: String, restoredText: String? = null) {
+        if (quickEditor != null) return
+        cancelPendingItemCallbacks()
+        val editingBudget = kind == "budget"
+        val content = column().apply { setPadding(dp(24), dp(8), dp(24), 0) }
+        content.addView(label(if (editingBudget) "How much you want to spend in total. Clear or enter 0 for no budget." else "Percentage applied to the subtotal. Enter 0 for no tax.", 14, muted, false))
+        val field = input(if (editingBudget) "Total budget" else "Tax rate (%)", false).apply {
+            contentDescription = if (editingBudget) "Total budget" else "Tax rate (%)"
+            isSaveEnabled = false
+            minimumHeight = dp(48)
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            setText(restoredText ?: if (editingBudget) { if (budget == 0.0) "" else money.format(budget) } else trimNumber(taxRate))
+            if (editingBudget) showCurrencyWhileEditing { money }
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSelectAllOnFocus(true)
+        }
+        content.addView(field, matchWrap(top(12)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (editingBudget) "Total budget" else "Tax rate (%)")
+            .setView(content).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
+        quickEditor = dialog; quickEditorInput = field; quickEditorKind = kind
+        dialog.setOnDismissListener { quickEditor = null; quickEditorInput = null; quickEditorKind = null }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.showColored()
+        fun save() {
+            var raw = field.text.toString().trim()
+            if (editingBudget) {
+                if (money.symbol.isNotEmpty()) raw = raw.replace(money.symbol, "")
+                if (money.groupingSeparator != '\u0000') raw = raw.replace(money.groupingSeparator.toString(), "")
+                raw = raw.replace(money.decimalSeparator, '.').trim()
+            } else raw = raw.replace(',', '.')
+            val amount = if (raw.isBlank()) 0.0 else raw.toDoubleOrNull()
+            if (amount == null || !amount.isFinite() || amount < 0 || !amount.toFloat().isFinite()) {
+                field.error = if (editingBudget) "Enter a valid budget of 0 or more" else "Enter a valid rate of 0 or more"
+                return
+            }
+            // Persist only these two settings; never rewrite items or templates.
+            if (editingBudget) budget = amount else taxRate = amount
+            saveSettings()
+            taxRate = store.taxRate(); budget = store.budget()
+            recalc()
+            dialog.dismiss()
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save() }
+        field.setOnEditorActionListener { _, actionId, event ->
+            if (isEnterAction(actionId, event)) { save(); true } else false
+        }
+        field.requestFocus()
+    }
+
+    private fun cancelItemMotion() {
+        animatedCard?.let { it.animate().cancel(); it.alpha = 1f }
+        animatedCard = null
+    }
+
+    private fun animateItem(card: View, item: ShoppingItem) {
+        if (animateNextItem !== item) return
+        animateNextItem = null
+        // A brief opacity settle on the changed card only: no layout animation,
+        // delayed writes, startup motion or animation completion callbacks.
+        if (android.provider.Settings.Global.getFloat(contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f) return
+        animatedCard = card
+        card.alpha = .65f
+        card.animate().alpha(1f).setDuration(120).start()
     }
 
     private fun clearList() {
