@@ -16,3 +16,9 @@ Installed Android15/320dp review: exact preferences retained across upgrade; bud
 For optimized builds, use actual dialogs to verify persistence: the non-debuggable R8 app intentionally rejects `run-as`. Wait for stable dialog/keyboard geometry and assert each screen before the next coordinate action; never accept a stale UIAutomator XML file after a null-root dump. Keep device cleanup separate from acceptance commands so a failed assertion cannot accidentally shut down a still-needed emulator.
 
 Final preview SHA256: `cca333bfa0af637a42c82ac8e0fc5f91760d495f6cc612c52e382ddc394e9e86`. Same testing package/certificate, version2.4-test.5/code26. Physical-phone review remains pending. No production publication, tag, main merge or push.
+
+## test.6 stronger-fade trial
+
+At Ben’s request, removed the pencil glyphs without changing click/accessibility behavior. Trial fades now last300ms and start at25% opacity (previously120ms/65%). Only added/checked/reopened item cards animate; no startup/global transitions. Final animation choice remains open for phone review.
+
+89 tests pass; lint0 errors21 warnings; preview/unsigned-release builds pass. Android15/320dp exact-data upgrade, rendered pencil-free summary and both shortcut dialogs verified. A short single-item fixture and screen recording show the checked-card fade visibly progressing from dim to full opacity; original test preferences restored byte-for-byte afterward. Emulator stopped, crash log empty. Unsigned release68,620 bytes (8 bytes smaller than test.5). Same testing identity/key, code27; no push/merge/publication.

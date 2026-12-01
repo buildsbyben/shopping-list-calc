@@ -1199,7 +1199,7 @@ class MainActivity : Activity() {
     private fun metric(parent: LinearLayout, label: String, editor: String? = null): TextView {
         val box: LinearLayout = column()
         val value: TextView = label("\$0.00", 16, text, true)
-        box.addView(label(if (editor == null) label else "$label ✎", 12, muted, false))
+        box.addView(label(label, 12, muted, false))
         box.addView(value)
         if (editor != null) {
             box.minimumHeight = dp(48)
@@ -1283,8 +1283,8 @@ class MainActivity : Activity() {
         if (android.provider.Settings.Global.getFloat(contentResolver,
                 android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f) return
         animatedCard = card
-        card.alpha = .65f
-        card.animate().alpha(1f).setDuration(120).start()
+        card.alpha = .25f
+        card.animate().alpha(1f).setDuration(300).start()
     }
 
     private fun clearList() {
