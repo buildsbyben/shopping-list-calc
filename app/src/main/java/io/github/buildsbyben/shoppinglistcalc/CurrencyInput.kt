@@ -43,3 +43,12 @@ internal fun EditText.limitCurrencyDecimals(format: () -> CurrencyFormat) {
         if (invalid) dest.subSequence(dstart, dend) else null
     }
 }
+
+/** Accept the manually chosen currency's separators, independent of device locale.
+ * Keep the decimal keyboard, while allowing formatted paste and custom symbols. */
+internal fun EditText.acceptCurrencyCharacters(currency: CurrencyFormat) {
+    val grouping = if (currency.groupingSeparator == '\u0000') "" else currency.groupingSeparator.toString()
+    val accepted = "0123456789 " + currency.symbol + currency.decimalSeparator + grouping
+    keyListener = android.text.method.DigitsKeyListener.getInstance(accepted.toSet().joinToString(""))
+    setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+}

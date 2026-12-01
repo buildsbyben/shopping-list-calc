@@ -82,8 +82,8 @@ android {
 androidComponents {
     onVariants(selector().withBuildType("preview")) { variant ->
         variant.outputs.each { output ->
-            output.versionCode.set(31)
-            output.versionName.set("2.4-test.10")
+            output.versionCode.set(32)
+            output.versionName.set("2.4-test.11")
         }
     }
 }

@@ -1,6 +1,18 @@
 # Final candidate audit — 2026-12-01
 
-## Verdict: hold publication for two currency-entry defects
+## Current follow-up: currency fixes verified in test.11
+
+The two defects below are repaired in **2.4-test.11/code32**. Integrated tests exercise actual EditText input connections on an English/US configuration, including comma typing, paste, fraction limits, quick-entry precision0–3, touch positioning and Backspace with a trailing symbol. All100 Debug and100 Release-configuration tests pass.
+
+Installed Android15 checks confirm Euro `12,345` stops at `12,34`; restart preserves€12,34. Quick-entry `1234` gives1234 /123.4 /12.34 /1.234 at precision0/1/2/3. Backspace gives123 /12.3 /1.23 /0.123. Three-decimal restart and suffix-symbol deletion pass. The initial tap now positions the caret after Android finishes touch selection. Original emulator preferences were restored byte-for-byte.
+
+Tester APK SHA256: `8fa830cdb10c785963ff2deafee8ba42262f5d59a35299fb897ad803f0f23a21`. Same established preview certificate/package; no uninstall needed. See [repair acceptance](../../testing/currency-entry-test11.md).
+
+Preview and optimized R8 builds pass; lint has0 errors/29 warnings. A fresh non-debuggable optimized install also passes Euro direct-entry and Yen quick-entry/deletion checks.
+
+**Ready for tester review, not published.** Final production version/code, exact-source reproducibility/signature-copy checks and production upgrade verification remain release-stage work. The earlier clean-clone reproducibility result below describes test.10 source, not the repaired source. Draft GitHub/F-Droid notes now include these fixes; public store copy/screenshots remain unchanged.
+
+## Original test.10 verdict: hold publication for two currency-entry defects
 
 The agreed feature set is implemented in **2.4-test.10**, but it is **not yet release-ready**. Expanded installed typing checks uncovered two correctness defects outside the USD path. No application code, version, tag, public release or production signing was changed during this audit.
 
@@ -62,7 +74,7 @@ Both paths existed in the earlier Kotlin activity history; they are not evidence
 
 ## Release preparation still required
 
-1. Correct both currency-entry defects, add integrated input regressions, and produce a new tester for review.
+1. Review the corrected test.11 currency-entry tester and its follow-up acceptance below.
 2. Approve final version/code (production metadata currently remains2.3/code21; the next release needs a higher code).
 3. Apply the reviewed README/store-description changes and approved screenshot replacements. Existing public copy still says saved lists are names-only and the UI is dark-only.
 4. Place the approved F-Droid changelog under the final version-code filename and finalize GitHub notes. Draft text is not a published update.
@@ -72,7 +84,7 @@ Both paths existed in the earlier Kotlin activity history; they are not evidence
 ## Prepared materials
 
 - `GITHUB_RELEASE_DRAFT.md`: concise feature/fix summary and upgrade notes.
-- `FDROID_CHANGELOG_DRAFT.txt`:473 characters, within500-character budget.
+- `FDROID_CHANGELOG_DRAFT.txt`:456 characters, within500-character budget.
 - `FDROID_DESCRIPTION_DRAFT.txt` and `README_UPDATE_DRAFT.md`: corrected next-release descriptions.
 - Four unedited840×1680 emulator screenshots: Light/blue shopping, Slate/purple shopping, Paper Settings, and Appearance. All shopping content is synthetic. These are drafts until the corrected final candidate is reviewed.
 

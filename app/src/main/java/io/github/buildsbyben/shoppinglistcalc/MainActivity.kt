@@ -960,9 +960,19 @@ class MainActivity : Activity() {
                 price.setText(money.format(item.price))
             }
             if (!quickCentsEntry) {
+                price.acceptCurrencyCharacters(money)
                 price.limitCurrencyDecimals { money }
                 price.setSelectAllOnFocus(true)
                 price.tag = "direct-price"
+            } else {
+                price.tag = "quick-price"
+                price.setOnClickListener { moveQuickPriceCaret(price) }
+                price.setOnTouchListener { _, event ->
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        price.post { if (price.hasFocus()) moveQuickPriceCaret(price) }
+                    }
+                    false
+                }
             }
             fields.addView(inputBox(price), weightWrap(1f))
             itemInputs.add(ItemInput(item, price, 1))
@@ -1022,6 +1032,7 @@ class MainActivity : Activity() {
              })
             price.setOnFocusChangeListener({ v, hasFocus ->
                 if (hasFocus) {
+                    if (quickCentsEntry) moveQuickPriceCaret(price)
                     scrollInputIntoView(price)
                 } else if (!quickCentsEntry) {
                     formatPriceInput(price)
@@ -1489,7 +1500,11 @@ class MainActivity : Activity() {
     private fun focusAndShowKeyboard(input: EditText) {
         if (!isCurrentItemView(input)) return
         input.requestFocus()
-        if (input.tag == "direct-price") input.selectAll() else input.setSelection(input.getText().length)
+        when (input.tag) {
+            "direct-price" -> input.selectAll()
+            "quick-price" -> moveQuickPriceCaret(input)
+            else -> input.setSelection(input.length())
+        }
         scrollInputIntoView(input)
         val imm: InputMethodManager? = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager?
         if (imm != null) {
@@ -1766,6 +1781,11 @@ class MainActivity : Activity() {
         return raw.replace(Regex("\\D"), "").isEmpty()
     }
 
+    private fun moveQuickPriceCaret(input: EditText) {
+        val lastDigit = input.text.indexOfLast { it.isDigit() }
+        input.setSelection(if (lastDigit >= 0) lastDigit + 1 else input.length())
+    }
+
     private fun formatMoneyAsCents(input: EditText) {
         if (formattingPrice) {
             return
@@ -1779,11 +1799,11 @@ class MainActivity : Activity() {
         } catch (ignored: NumberFormatException) {
             // Keep the input usable if an unusually long number is pasted.
         }
-        val formatted: String = if (digits.isEmpty()) priceStartText() else money.format(cents / 100.0)
+        val formatted: String = if (digits.isEmpty()) priceStartText() else money.format(cents / Math.pow(10.0, money.fractionDigits.toDouble()))
         if (!formatted.equals(input.getText().toString())) {
             formattingPrice = true
             input.setText(formatted)
-            input.setSelection(formatted.length)
+            moveQuickPriceCaret(input)
             formattingPrice = false
         }
     }

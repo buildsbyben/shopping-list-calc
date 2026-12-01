@@ -1,6 +1,6 @@
 # Shopping List Calculator 2.4 — draft
 
-**Not for publication yet:** the final audit found comma-decimal direct-entry and non-two-decimal quick-entry defects. Correct and recheck them before publishing; confirm the final version/code and signed artifact separately.
+**Release draft:** currency-entry repairs are in test.11. Final version/code, exact release build and production signing still need to be finalized before publication.
 
 ## What's new
 
@@ -13,7 +13,8 @@
 ## Fixes and polish
 
 - Fixed the crash from canceled or rejected reorder drags.
-- Improved direct-price selection and decimal precision limits.
+- Fixed comma-decimal direct-price typing and decimal precision limits.
+- Fixed quick-entry scaling for currencies with 0–3 decimal places and kept the cursor on the numeric amount.
 - Improved keyboard visibility and preserved unsaved Settings drafts.
 - Kept compact, square Save controls consistent with Add Item.
 
