@@ -55,6 +55,8 @@ class MainActivity : Activity() {
     private var quickEditorKind: String? = null
     private var animateNextItem: ShoppingItem? = null
     private var animatedCard: View? = null
+    private var pendingItemMotion: Runnable? = null
+    private var itemScrollAnimator: android.animation.ValueAnimator? = null
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
     private var pendingItemScroll: Runnable? = null
@@ -235,6 +237,14 @@ class MainActivity : Activity() {
         scroll.setFillViewport(true)
         scroll.setBackgroundColor(bg)
         scroll.setClipToPadding(false)
+        scroll.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                cancelPendingItemCallbacks()
+                cancelItemMotion()
+            }
+            false
+        }
         screen.addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0, 1f))
@@ -253,7 +263,7 @@ class MainActivity : Activity() {
                 statusTop = insets.getInsets(WindowInsets.Type.statusBars()).top
                 val navBottom: Int = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 val imeBottom: Int = insets.getInsets(WindowInsets.Type.ime()).bottom
-                bottomInset = Math.max(navBottom, imeBottom)
+                bottomInset = maxOf(navBottom, imeBottom, insets.systemWindowInsetBottom)
             } else {
                 statusTop = insets.getSystemWindowInsetTop()
                 bottomInset = insets.getSystemWindowInsetBottom()
@@ -264,13 +274,16 @@ class MainActivity : Activity() {
                     summaryHorizontalPadding,
                     summaryBottomPadding
             )
+            // Insets reduce the viewport itself, not just trailing list padding.
+            // Otherwise a bottom card can be "visible" underneath the keyboard.
+            val viewportChanged = screen.paddingBottom != bottomInset
+            screen.setPadding(0, 0, 0, bottomInset)
             if (::scrollContent.isInitialized) {
-                scrollContent.setPadding(
-                        contentHorizontalPadding,
-                        contentTopPadding,
-                        contentHorizontalPadding,
-                        contentBottomPadding + bottomInset
-                )
+                scrollContent.setPadding(contentHorizontalPadding, contentTopPadding,
+                    contentHorizontalPadding, contentBottomPadding)
+            }
+            if (viewportChanged) {
+                (currentFocus as? EditText)?.takeIf { isCurrentItemView(it) }?.let { scrollInputIntoView(it) }
             }
             return@applyInsets insets
          })
@@ -1223,6 +1236,7 @@ class MainActivity : Activity() {
     private fun showQuickEditor(kind: String, restoredText: String? = null) {
         if (quickEditor != null) return
         cancelPendingItemCallbacks()
+        cancelItemMotion()
         val editingBudget = kind == "budget"
         val content = column().apply { setPadding(dp(24), dp(8), dp(24), 0) }
         content.addView(label(if (editingBudget) "How much you want to spend in total. Clear or enter 0 for no budget." else "Percentage applied to the subtotal. Enter 0 for no tax.", 14, muted, false))
@@ -1271,6 +1285,10 @@ class MainActivity : Activity() {
     }
 
     private fun cancelItemMotion() {
+        pendingItemMotion?.let { scroll.removeCallbacks(it) }
+        pendingItemMotion = null
+        itemScrollAnimator?.cancel()
+        itemScrollAnimator = null
         animatedCard?.let { it.animate().cancel(); it.alpha = 1f }
         animatedCard = null
     }
@@ -1278,13 +1296,61 @@ class MainActivity : Activity() {
     private fun animateItem(card: View, item: ShoppingItem) {
         if (animateNextItem !== item) return
         animateNextItem = null
-        // A brief opacity settle on the changed card only: no layout animation,
-        // delayed writes, startup motion or animation completion callbacks.
-        if (android.provider.Settings.Global.getFloat(contentResolver,
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f) return
         animatedCard = card
-        card.alpha = .25f
-        card.animate().alpha(1f).setDuration(300).start()
+        // Added/reopened rows wait for their existing keyboard/focus callback.
+        // Completed rows have no input to focus, so reveal them after IME resize.
+        if (focusAfterRebuild !== item) {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(scroll.windowToken, 0)
+            val callback = Runnable {
+                pendingItemMotion = null
+                if (animatedCard === card) scrollCardIntoView(card, true)
+            }
+            pendingItemMotion = callback
+            scroll.postDelayed(callback, 260)
+        }
+    }
+
+    private fun scrollCardIntoView(card: View, fadeAfter: Boolean) {
+        if (!isCurrentItemView(card)) return
+        itemScrollAnimator?.cancel()
+        itemScrollAnimator = null
+        val rect = Rect()
+        card.getDrawingRect(rect)
+        scroll.offsetDescendantRectToMyCoords(card, rect)
+        val padding = dp(12)
+        val desired = if (rect.height() <= scroll.height - padding * 2) rect.top - padding else rect.top
+        val maxScroll = (scrollContent.height + scroll.paddingTop + scroll.paddingBottom - scroll.height).coerceAtLeast(0)
+        val target = desired.coerceIn(0, maxScroll)
+        val enabled = motionEnabled()
+        fun finish() {
+            if (!fadeAfter || animatedCard !== card || !isCurrentItemView(card)) return
+            if (!enabled) { card.alpha = 1f; return }
+            // The scroll's final frame has positioned this card in the viewport.
+            val visible = Rect()
+            if (!card.getGlobalVisibleRect(visible) || visible.isEmpty) return
+            card.alpha = .25f
+            card.animate().alpha(1f).setDuration(300).start()
+        }
+        if (!enabled || scroll.scrollY == target) {
+            scroll.scrollTo(0, target)
+            finish()
+            return
+        }
+        val animator = android.animation.ValueAnimator.ofInt(scroll.scrollY, target)
+        itemScrollAnimator = animator
+        animator.duration = 240
+        animator.interpolator = android.view.animation.DecelerateInterpolator()
+        animator.addUpdateListener { scroll.scrollTo(0, it.animatedValue as Int) }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            private var cancelled = false
+            override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (itemScrollAnimator === animator) itemScrollAnimator = null
+                if (!cancelled) finish()
+            }
+        })
+        animator.start()
     }
 
     private fun clearList() {
@@ -1447,15 +1513,8 @@ class MainActivity : Activity() {
             val callback = Runnable {
                 pendingItemScroll = null
                 if (!isCurrentItemView(input)) return@Runnable
-                val rect: Rect = Rect()
-                val itemCard: View = itemCardFor(input)
-                itemCard.getDrawingRect(rect)
-                scroll.offsetDescendantRectToMyCoords(itemCard, rect)
-                val padding: Int = dp(12)
-                val viewportHeight: Int = scroll.getHeight()
-                val visibleHeight: Int = viewportHeight - padding * 2
-                val targetTop: Int = if (rect.height() <= visibleHeight) rect.top - padding else rect.top
-                scroll.smoothScrollTo(0, Math.max(0, targetTop))
+                val itemCard = itemCardFor(input)
+                scrollCardIntoView(itemCard, animatedCard === itemCard)
             }
             pendingItemScroll = callback
             scroll.postDelayed(callback, 260)

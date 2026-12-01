@@ -150,7 +150,23 @@ class SettingsActivity : Activity() {
         rows.addView(label(summary, 13, muted, false).apply { setPadding(dp(8), 0, dp(8), dp(12)) })
     }
 
-    private fun showPage(page: String) {
+    override fun onPause() {
+        if (::pageScroll.isInitialized) android.transition.TransitionManager.endTransitions(pageScroll)
+        super.onPause()
+    }
+
+    private fun showPage(page: String, direction: Int = 0) {
+        android.transition.TransitionManager.endTransitions(pageScroll)
+        val outgoing = pageScroll.getChildAt(0)
+        val incoming = pages.getValue(page)
+        if (direction != 0 && outgoing != null && outgoing !== incoming && motionEnabled() && pageScroll.isLaidOut) {
+            val transitions = android.transition.TransitionSet()
+                .addTransition(android.transition.Slide(if (direction > 0) Gravity.LEFT else Gravity.RIGHT).addTarget(outgoing))
+                .addTransition(android.transition.Slide(if (direction > 0) Gravity.RIGHT else Gravity.LEFT).addTarget(incoming))
+                .setDuration(220)
+            transitions.interpolator = android.view.animation.DecelerateInterpolator()
+            android.transition.TransitionManager.beginDelayedTransition(pageScroll, transitions)
+        }
         currentPage = page
         pageScroll.removeAllViews()
         pageScroll.addView(pages.getValue(page))
@@ -172,14 +188,14 @@ class SettingsActivity : Activity() {
 
     private fun openPage(page: String) {
         pageEntry = captureDraft()
-        showPage(page)
+        showPage(page, 1)
     }
 
     private fun goBack() {
         if(currentPage == "root") { finish(); return }
         pageEntry?.let { restoreDraft(it) }
         pageEntry = null
-        showPage("root")
+        showPage("root", -1)
     }
 
     @Deprecated("Handled by the platform back dispatcher on Android 13+")
@@ -190,7 +206,7 @@ class SettingsActivity : Activity() {
         if(currentPage == "root") { finish(); return }
         val refresh = currentPage == "appearance" && appearance != pendingAppearance
         pageEntry = null
-        showPage("root")
+        showPage("root", if (refresh) 0 else -1)
         if(refresh) recreate()
     }
 
