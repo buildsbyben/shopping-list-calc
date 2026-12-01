@@ -1,6 +1,8 @@
 # Combined candidate (unreleased)
 
-Working test version: **2.4-test.1**, version code **22**. Final production version/scope is not yet approved; production metadata remains 2.3/code21 until release preparation.
+Initial combined test version: **2.4-test.1**, version code **22**. Final production version/scope is not yet approved; production metadata remains 2.3/code21 until release preparation.
+
+Current extension: [2.4-test.2 — themes and accents](themes.md), still unreleased.
 
 ## Included
 

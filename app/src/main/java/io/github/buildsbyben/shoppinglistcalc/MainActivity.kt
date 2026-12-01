@@ -76,18 +76,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private val bg: Int = ShoppingStyle.BACKGROUND
-    private val inputBg: Int = ShoppingStyle.INPUT_BACKGROUND
-    private val panelSoft: Int = ShoppingStyle.CONTROL_BACKGROUND
-    private val panelIcon: Int = ShoppingStyle.CONTROL_ICON
-    private val cardBg: Int = ShoppingStyle.CARD_BACKGROUND
-    private val completedCardBg: Int = ShoppingStyle.COMPLETED_CARD_BACKGROUND
-    private val text: Int = ShoppingStyle.TEXT
-    private val muted: Int = ShoppingStyle.MUTED_TEXT
-    private val danger: Int = ShoppingStyle.DANGER
-    private val accent: Int = ShoppingStyle.ACCENT
+    private var appearance = Appearance()
+    private val palette get() = appearance.palette
+    private val bg get() = palette.background
+    private val inputBg get() = palette.input
+    private val panelSoft get() = palette.control
+    private val panelIcon get() = palette.controlText
+    private val cardBg get() = palette.card
+    private val completedCardBg get() = palette.completed
+    private val text get() = palette.text
+    private val muted get() = palette.muted
+    private val danger get() = palette.danger
+    private val accent get() = appearance.readableAccent
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        appearance = Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE))
+        prepareAppearance(appearance)
         super.onCreate(savedInstanceState)
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         getWindow().setStatusBarColor(bg)
@@ -100,11 +104,13 @@ class MainActivity : Activity() {
         buildUi()
         rebuildList()
         recalc()
+        applyAppearanceBars(appearance)
     }
 
     override fun onResume() {
         super.onResume()
         if (::store.isInitialized) {
+            if (Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE)) != appearance) { recreate(); return }
             load()
             if (::list.isInitialized) {
                 rebuildList()
@@ -123,6 +129,11 @@ class MainActivity : Activity() {
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
         super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyAppearanceBars(appearance)
     }
 
     private fun cancelPendingItemCallbacks() {
@@ -169,7 +180,7 @@ class MainActivity : Activity() {
         totalBox.addView(totalView)
         totalLine.addView(totalBox, weightWrap(1f))
 
-        val add: Button = button("+ Item", accent, contrastFor(accent))
+        val add: Button = button("+ Item", appearance.color, Appearance.onColor(appearance.color))
         totalLine.addView(add, LinearLayout.LayoutParams(dp(84), dp(ShoppingStyle.SUMMARY_ACTION_SIZE_DP)))
         addButton = add
 
@@ -283,6 +294,21 @@ class MainActivity : Activity() {
         menu.show()
     }
 
+    private fun AlertDialog.Builder.showColored(): AlertDialog = create().also { it.showColored() }
+
+    private fun AlertDialog.showColored(): AlertDialog {
+        show()
+        for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
+            getButton(which)?.setTextColor(accent)
+        }
+        fun tint(view: View) {
+            if (view is android.widget.CompoundButton) view.buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) tint(view.getChildAt(i))
+        }
+        window?.decorView?.let { tint(it) }
+        return this
+    }
+
     private fun showClearDeleteListDialog() {
         AlertDialog.Builder(this)
                 .setTitle("Clear / Delete list")
@@ -290,7 +316,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Clear values", { dialog, which -> clearList() })
                 .setPositiveButton("Delete all", { dialog, which -> deleteList() })
-                .show()
+                .showColored()
     }
 
     private fun showSavedListsMenu() {
@@ -306,7 +332,7 @@ class MainActivity : Activity() {
                     }
                  })
                 .setNegativeButton("Cancel", null)
-                .show()
+                .showColored()
     }
 
     private fun showSavedListPicker(action: SavedListAction) {
@@ -320,7 +346,7 @@ class MainActivity : Activity() {
                     .setTitle("No saved lists")
                     .setMessage("Save your current list first, then you can load or edit it here.")
                     .setPositiveButton("OK", null)
-                    .show()
+                    .showColored()
             return
         }
 
@@ -340,7 +366,7 @@ class MainActivity : Activity() {
                     }
                  })
                 .setNegativeButton("Cancel", null)
-                .show()
+                .showColored()
     }
 
     private fun showSaveCurrentListDialog(savedLists: ArrayList<ShoppingList>) {
@@ -417,7 +443,7 @@ class MainActivity : Activity() {
             store.saveShoppingLists(savedLists)
             dialog.dismiss()
          }) })
-        dialog.show()
+        dialog.showColored()
     }
 
     private fun confirmOverwriteSavedList(name: String, saveDetails: Boolean) {
@@ -432,7 +458,7 @@ class MainActivity : Activity() {
                 val replacement = ShoppingList(name, currentSavedItems(), saveDetails)
                 if (index >= 0) lists[index] = replacement else lists.add(replacement)
                 store.saveShoppingLists(lists)
-            }.show()
+            }.showColored()
     }
 
     private fun confirmLoadSavedList(selected: ShoppingList) {
@@ -444,7 +470,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Add to current", { dialog, which -> addSavedListToCurrent(selected) })
                 .setPositiveButton("Replace current", { dialog, which -> replaceCurrentWithSavedList(selected) })
-                .show()
+                .showColored()
     }
 
     private fun addSavedListToCurrent(selected: ShoppingList) {
@@ -513,7 +539,7 @@ class MainActivity : Activity() {
              })
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener({ v -> confirmDeleteSavedList(selected.name, dialog) })
          })
-        dialog.show()
+        dialog.showColored()
     }
 
     private fun confirmDeleteSavedList(name: String, editorDialog: AlertDialog) {
@@ -531,7 +557,7 @@ class MainActivity : Activity() {
                     store.saveShoppingLists(savedLists)
                     editorDialog.dismiss()
                  })
-                .show()
+                .showColored()
     }
 
     private fun currentSavedItems(): List<ShoppingItem> {
@@ -590,7 +616,7 @@ class MainActivity : Activity() {
              }, 180)
          })
 
-        dialog.show()
+        dialog.showColored()
     }
 
     private fun enterReorderMode() {
@@ -1261,7 +1287,7 @@ class MainActivity : Activity() {
     private fun input(hint: String, number: Boolean): EditText {
         val input: EditText = EditText(this)
         input.setHint(hint)
-        input.setHintTextColor(ShoppingStyle.INPUT_HINT)
+        input.setHintTextColor(palette.muted)
         input.setTextColor(text)
         input.setTextSize(16f)
         input.setSingleLine(true)
@@ -1412,8 +1438,7 @@ class MainActivity : Activity() {
     }
 
     private fun contrastFor(color: Int): Int {
-        val brightness: Double = (Color.red(color) * 0.299) + (Color.green(color) * 0.587) + (Color.blue(color) * 0.114)
-        return if (brightness > 150) Color.rgb(7, 20, 28) else text
+        return Appearance.onColor(color)
     }
 
     private fun sortItems() {
@@ -1509,7 +1534,7 @@ class MainActivity : Activity() {
     private fun multilineListInput(): EditText {
         val input: EditText = EditText(this)
         input.setHint("One item per line")
-        input.setHintTextColor(ShoppingStyle.INPUT_HINT)
+        input.setHintTextColor(palette.muted)
         input.setTextColor(text)
         input.setTextSize(16f)
         input.setMinLines(8)

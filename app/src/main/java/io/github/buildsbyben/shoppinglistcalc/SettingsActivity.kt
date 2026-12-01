@@ -27,9 +27,12 @@ import kotlin.math.min
 import kotlin.math.round
 
 class SettingsActivity : Activity() {
-    private val bg = Color.BLACK
-    private val text = Color.WHITE
-    private val muted = Color.WHITE
+    private var appearance = Appearance()
+    private var pendingAppearance = Appearance()
+    private val palette get() = appearance.palette
+    private val bg get() = palette.background
+    private val text get() = palette.text
+    private val muted get() = palette.muted
     private lateinit var store: ShoppingListStore
     private lateinit var rows: LinearLayout
     private lateinit var customFormat: LinearLayout
@@ -47,11 +50,26 @@ class SettingsActivity : Activity() {
     private lateinit var budgetFormat: CurrencyFormat
 
     public override fun onCreate(state: Bundle?) {
+        appearance = Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE))
+        pendingAppearance = if (state?.containsKey("pending_theme") == true) Appearance(state.getString("pending_theme")!!, state.getInt("pending_accent")) else appearance
+        prepareAppearance(appearance)
         super.onCreate(state)
         getWindow().setStatusBarColor(bg)
         getWindow().setNavigationBarColor(bg)
         store = ShoppingListStore(getSharedPreferences(PREFS, MODE_PRIVATE))
         render()
+        applyAppearanceBars(appearance)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pending_theme", pendingAppearance.theme)
+        outState.putInt("pending_accent", pendingAppearance.color)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyAppearanceBars(appearance)
     }
 
     private fun render() {
@@ -75,6 +93,18 @@ class SettingsActivity : Activity() {
         rows.setPadding(dp(16), dp(8), dp(16), dp(28))
         scroll.addView(rows)
         screen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        section("Appearance")
+        val appearanceButton = button("Theme and accent")
+        val appearanceSummary = label("", 14, muted, false)
+        fun updateSummary() { appearanceSummary.text = Appearance.names[Appearance.ids.indexOf(pendingAppearance.theme)] + " · " + String.format("#%06X", pendingAppearance.color and 0xffffff) }
+        updateSummary()
+        appearanceButton.setOnClickListener {
+            showAppearancePicker(pendingAppearance) { pendingAppearance = it; updateSummary() }
+        }
+        rows.addView(appearanceButton)
+        rows.addView(appearanceSummary)
+        rows.addView(label("Preview your colors, then Save settings to apply.", 13, muted, false))
 
         section("Budget and tax")
         addBudgetAndTaxSettings()
@@ -345,6 +375,7 @@ class SettingsActivity : Activity() {
             parseDouble(taxInput.text.toString()),
             parseBudget(budgetInput.text.toString(), budgetFormat)
         )
+        pendingAppearance.save(getSharedPreferences(PREFS, MODE_PRIVATE))
         return true
     }
 
@@ -459,7 +490,7 @@ class SettingsActivity : Activity() {
         radio.setText(content)
         radio.setTextSize(17f)
         radio.setTextColor(text)
-        radio.setButtonTintList(ColorStateList.valueOf(Color.WHITE))
+        radio.setButtonTintList(ColorStateList.valueOf(appearance.readableAccent))
         radio.setPadding(0, dp(6), 0, dp(6))
         radio.setChecked(checked)
         group.addView(radio)
@@ -498,10 +529,10 @@ class SettingsActivity : Activity() {
     private fun primaryButton(value: String?): Button {
         val b = Button(this)
         b.setText(value)
-        b.setTextColor(Color.BLACK)
+        b.setTextColor(Appearance.onColor(appearance.color))
         b.setTextSize(15f)
         b.setGravity(Gravity.CENTER)
-        b.setBackgroundColor(Color.WHITE)
+        b.setBackgroundColor(appearance.color)
         b.setPadding(dp(16), dp(8), dp(16), dp(8))
         return b
     }
@@ -543,11 +574,11 @@ class SettingsActivity : Activity() {
         e.setText(value)
         e.setSingleLine(true)
         e.setTextColor(text)
-        e.setHintTextColor(Color.LTGRAY)
+        e.setHintTextColor(muted)
         e.setPadding(dp(10), 0, dp(10), 0)
         val border = GradientDrawable()
         border.setColor(Color.TRANSPARENT)
-        border.setStroke(dp(1), Color.WHITE)
+        border.setStroke(dp(1), muted)
         border.setCornerRadius(dp(2).toFloat())
         e.setBackground(border)
         if (number) e.setInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
