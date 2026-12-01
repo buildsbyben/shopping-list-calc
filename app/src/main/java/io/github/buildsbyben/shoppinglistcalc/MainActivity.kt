@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.CheckBox
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -49,6 +50,10 @@ class MainActivity : Activity() {
     private lateinit var remainingView: TextView
     private lateinit var addButton: Button
     private lateinit var menuButton: Button
+    private var quickEditor: AlertDialog? = null
+    private var quickEditorInput: EditText? = null
+    private var quickEditorKind: String? = null
+    private var itemScrollAnimator: android.animation.ValueAnimator? = null
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
     private var pendingItemScroll: Runnable? = null
@@ -75,18 +80,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private val bg: Int = ShoppingStyle.BACKGROUND
-    private val inputBg: Int = ShoppingStyle.INPUT_BACKGROUND
-    private val panelSoft: Int = ShoppingStyle.CONTROL_BACKGROUND
-    private val panelIcon: Int = ShoppingStyle.CONTROL_ICON
-    private val cardBg: Int = ShoppingStyle.CARD_BACKGROUND
-    private val completedCardBg: Int = ShoppingStyle.COMPLETED_CARD_BACKGROUND
-    private val text: Int = ShoppingStyle.TEXT
-    private val muted: Int = ShoppingStyle.MUTED_TEXT
-    private val danger: Int = ShoppingStyle.DANGER
-    private val accent: Int = ShoppingStyle.ACCENT
+    private var appearance = Appearance()
+    private val palette get() = appearance.palette
+    private val bg get() = palette.background
+    private val inputBg get() = palette.input
+    private val panelSoft get() = palette.control
+    private val panelIcon get() = palette.controlText
+    private val cardBg get() = palette.card
+    private val completedCardBg get() = palette.completed
+    private val text get() = palette.text
+    private val muted get() = palette.muted
+    private val danger get() = palette.danger
+    private val accent get() = appearance.readableAccent
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        appearance = Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE))
+        prepareAppearance(appearance)
         super.onCreate(savedInstanceState)
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         getWindow().setStatusBarColor(bg)
@@ -99,11 +108,22 @@ class MainActivity : Activity() {
         buildUi()
         rebuildList()
         recalc()
+        applyAppearanceBars(appearance)
+        savedInstanceState?.getString("quick_editor")?.let { kind ->
+            if (kind == "budget" || kind == "tax") showQuickEditor(kind, savedInstanceState.getString("quick_editor_text"))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        quickEditorKind?.let { outState.putString("quick_editor", it) }
+        quickEditorInput?.let { outState.putString("quick_editor_text", it.text.toString()) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
         super.onResume()
         if (::store.isInitialized) {
+            if (Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE)) != appearance) { recreate(); return }
             load()
             if (::list.isInitialized) {
                 rebuildList()
@@ -113,15 +133,23 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
         super.onPause()
     }
 
     override fun onDestroy() {
+        quickEditor?.dismiss()
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
         super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyAppearanceBars(appearance)
     }
 
     private fun cancelPendingItemCallbacks() {
@@ -168,7 +196,7 @@ class MainActivity : Activity() {
         totalBox.addView(totalView)
         totalLine.addView(totalBox, weightWrap(1f))
 
-        val add: Button = button("+ Item", accent, contrastFor(accent))
+        val add: Button = button("+ Item", appearance.color, Appearance.onColor(appearance.color))
         totalLine.addView(add, LinearLayout.LayoutParams(dp(84), dp(ShoppingStyle.SUMMARY_ACTION_SIZE_DP)))
         addButton = add
 
@@ -186,8 +214,8 @@ class MainActivity : Activity() {
         summaryGrid.setGravity(Gravity.CENTER_VERTICAL)
         summary.addView(summaryGrid, matchWrap(top(6)))
         subtotalView = metric(summaryGrid, "Subtotal")
-        taxView = metric(summaryGrid, "Tax")
-        remainingView = metric(summaryGrid, "Remaining")
+        taxView = metric(summaryGrid, "Tax", "tax")
+        remainingView = metric(summaryGrid, "Remaining", "budget")
 
         add.setOnClickListener({ v ->
             val item: ShoppingItem = ShoppingItem()
@@ -205,6 +233,14 @@ class MainActivity : Activity() {
         scroll.setFillViewport(true)
         scroll.setBackgroundColor(bg)
         scroll.setClipToPadding(false)
+        scroll.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                cancelPendingItemCallbacks()
+                cancelItemMotion()
+            }
+            false
+        }
         screen.addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0, 1f))
@@ -223,7 +259,7 @@ class MainActivity : Activity() {
                 statusTop = insets.getInsets(WindowInsets.Type.statusBars()).top
                 val navBottom: Int = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 val imeBottom: Int = insets.getInsets(WindowInsets.Type.ime()).bottom
-                bottomInset = Math.max(navBottom, imeBottom)
+                bottomInset = maxOf(navBottom, imeBottom, insets.systemWindowInsetBottom)
             } else {
                 statusTop = insets.getSystemWindowInsetTop()
                 bottomInset = insets.getSystemWindowInsetBottom()
@@ -234,13 +270,16 @@ class MainActivity : Activity() {
                     summaryHorizontalPadding,
                     summaryBottomPadding
             )
+            // Insets reduce the viewport itself, not just trailing list padding.
+            // Otherwise a bottom card can be "visible" underneath the keyboard.
+            val viewportChanged = screen.paddingBottom != bottomInset
+            screen.setPadding(0, 0, 0, bottomInset)
             if (::scrollContent.isInitialized) {
-                scrollContent.setPadding(
-                        contentHorizontalPadding,
-                        contentTopPadding,
-                        contentHorizontalPadding,
-                        contentBottomPadding + bottomInset
-                )
+                scrollContent.setPadding(contentHorizontalPadding, contentTopPadding,
+                    contentHorizontalPadding, contentBottomPadding)
+            }
+            if (viewportChanged) {
+                (currentFocus as? EditText)?.takeIf { isCurrentItemView(it) }?.let { scrollInputIntoView(it) }
             }
             return@applyInsets insets
          })
@@ -249,7 +288,13 @@ class MainActivity : Activity() {
     }
 
     private fun showActionsMenu(anchor: View) {
-        val menu: PopupMenu = PopupMenu(this, anchor)
+        val popupStyle = when (appearance.theme) {
+            "slate" -> R.style.PopupPalette_Slate
+            "paper" -> R.style.PopupPalette_Paper
+            "light" -> R.style.PopupPalette_Light
+            else -> R.style.PopupPalette
+        }
+        val menu = PopupMenu(android.view.ContextThemeWrapper(this, popupStyle), anchor)
         menu.getMenu().add("Settings")
         menu.getMenu().add("Edit List")
         menu.getMenu().add("Reorder items")
@@ -282,6 +327,44 @@ class MainActivity : Activity() {
         menu.show()
     }
 
+    private fun AlertDialog.Builder.showColored(): AlertDialog = create().also { it.showColored() }
+
+    private fun AlertDialog.showColored(): AlertDialog {
+        show()
+        // Keep the native dialog's outer insets when replacing its surface.
+        val surfaceInsets = Rect()
+        window?.decorView?.background?.getPadding(surfaceInsets)
+        window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(
+            android.graphics.drawable.ColorDrawable(palette.background),
+            surfaceInsets.left, surfaceInsets.top, surfaceInsets.right, surfaceInsets.bottom
+        ))
+        fun tint(view: View) {
+            if (view is TextView) {
+                view.setTextColor(if (view is Button) accent else text)
+                view.setHintTextColor(muted)
+                view.highlightColor = (accent and 0x00ffffff) or 0x66000000
+            }
+            if (view is EditText) {
+                view.setBackgroundColor(inputBg)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    view.textCursorDrawable = view.textCursorDrawable?.mutate()?.apply { setTint(accent) }
+                    view.textSelectHandle?.mutate()?.let { it.setTint(accent); view.setTextSelectHandle(it) }
+                    view.textSelectHandleLeft?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleLeft(it) }
+                    view.textSelectHandleRight?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleRight(it) }
+                }
+            }
+            if (view is android.widget.CompoundButton) view.buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) tint(view.getChildAt(i))
+        }
+        window?.decorView?.let { tint(it) }
+        // Native list-choice rows can be created/recycled after show(), including on scroll.
+        listView?.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) { child?.let { tint(it) } }
+            override fun onChildViewRemoved(parent: View?, child: View?) {}
+        })
+        return this
+    }
+
     private fun showClearDeleteListDialog() {
         AlertDialog.Builder(this)
                 .setTitle("Clear / Delete list")
@@ -289,7 +372,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Clear values", { dialog, which -> clearList() })
                 .setPositiveButton("Delete all", { dialog, which -> deleteList() })
-                .show()
+                .showColored()
     }
 
     private fun showSavedListsMenu() {
@@ -305,11 +388,11 @@ class MainActivity : Activity() {
                     }
                  })
                 .setNegativeButton("Cancel", null)
-                .show()
+                .showColored()
     }
 
     private fun showSavedListPicker(action: SavedListAction) {
-        val savedLists: ArrayList<SavedList> = store.savedLists()
+        val savedLists: ArrayList<ShoppingList> = store.readSavedShoppingLists()
         if (action == SavedListAction.SAVE) {
             showSaveCurrentListDialog(savedLists)
             return
@@ -319,19 +402,19 @@ class MainActivity : Activity() {
                     .setTitle("No saved lists")
                     .setMessage("Save your current list first, then you can load or edit it here.")
                     .setPositiveButton("OK", null)
-                    .show()
+                    .showColored()
             return
         }
 
         val choices: ArrayList<String> = ArrayList()
         for (savedList in savedLists) {
-            choices.add(savedList.name)
+            choices.add(if (savedList.hasDetails) getString(R.string.saved_list_with_prices, savedList.name) else savedList.name)
         }
         val title: String = if (action == SavedListAction.LOAD) "Load saved list" else "Edit saved list"
         AlertDialog.Builder(this)
                 .setTitle(title)
                 .setItems(choices.toTypedArray(), { dialog, which ->
-                    val selected: SavedList = savedLists.get(which)
+                    val selected: ShoppingList = savedLists.get(which)
                     if (action == SavedListAction.LOAD) {
                         confirmLoadSavedList(selected)
                     } else {
@@ -339,10 +422,10 @@ class MainActivity : Activity() {
                     }
                  })
                 .setNegativeButton("Cancel", null)
-                .show()
+                .showColored()
     }
 
-    private fun showSaveCurrentListDialog(savedLists: ArrayList<SavedList>) {
+    private fun showSaveCurrentListDialog(savedLists: ArrayList<ShoppingList>) {
         val nameInput: EditText = input("New saved list name", false)
         nameInput.setSingleLine(true)
         nameInput.setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -350,6 +433,13 @@ class MainActivity : Activity() {
         wrap.setPadding(dp(18), dp(8), dp(18), 0)
         wrap.addView(nameInput, dialogNameInputParams())
 
+        var newListDetails = false
+        val includeDetails = CheckBox(this).apply {
+            setText(R.string.include_saved_details)
+            setTextColor(this@MainActivity.text)
+            setOnClickListener { newListDetails = isChecked }
+        }
+        wrap.addView(includeDetails, matchWrap(top(10)))
         val existingLabel: TextView = label("Or select a saved list to overwrite", 13, muted, false)
         wrap.addView(existingLabel, matchWrap(top(14)))
         val savedListScroll: ScrollView = ScrollView(this)
@@ -358,7 +448,9 @@ class MainActivity : Activity() {
         for (i in 0 until savedLists.size) {
             val choice: RadioButton = RadioButton(this)
             choice.setId(i + 1)
-            choice.setText(savedLists.get(i).name)
+            val savedList = savedLists[i]
+            choice.setText(if (savedList.hasDetails) getString(R.string.saved_list_with_prices, savedList.name) else savedList.name)
+            choice.setOnClickListener { includeDetails.isChecked = savedList.hasDetails }
             choice.setTextColor(text)
             choice.setTextSize(16f)
             choice.setPadding(0, dp(3), 0, dp(3))
@@ -373,12 +465,13 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable) {
                 if (s.length > 0) {
                     savedListChoices.clearCheck()
+                    includeDetails.isChecked = newListDetails
                 }
             }
         })
         val dialog: AlertDialog = AlertDialog.Builder(this)
                 .setTitle("Save current list")
-                .setMessage("Save item names from your current list.")
+                .setMessage("Save item names. Check the box to also keep prices, quantities, and weight mode. Checked status is not saved.")
                 .setView(wrap)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", null)
@@ -387,7 +480,7 @@ class MainActivity : Activity() {
             val selectedId: Int = savedListChoices.getCheckedRadioButtonId()
             if (selectedId != -1) {
                 dialog.dismiss()
-                confirmOverwriteSavedList(savedLists.get(selectedId - 1))
+                confirmOverwriteSavedList(savedLists[selectedId - 1].name, includeDetails.isChecked)
                 return@saveList
             }
             val name: String = nameInput.getText().toString().trim { it <= ' ' }
@@ -398,45 +491,47 @@ class MainActivity : Activity() {
             for (savedList in savedLists) {
                 if (savedList.name.equals(name, ignoreCase = true)) {
                     dialog.dismiss()
-                    confirmOverwriteSavedList(SavedList(name, savedList.itemNames))
+                    confirmOverwriteSavedList(savedList.name, includeDetails.isChecked)
                     return@saveList
                 }
             }
-            savedLists.add(SavedList(name, cleanListNames(currentItemNameList())))
-            store.saveSavedLists(savedLists)
+            savedLists.add(ShoppingList(name, currentSavedItems(), includeDetails.isChecked))
+            store.saveShoppingLists(savedLists)
             dialog.dismiss()
          }) })
-        dialog.show()
+        dialog.showColored()
     }
 
-    private fun confirmOverwriteSavedList(selected: SavedList) {
+    private fun confirmOverwriteSavedList(name: String, saveDetails: Boolean) {
+        val content = if (saveDetails) "items, prices, quantities, and weight mode" else "item names only"
         AlertDialog.Builder(this)
-                .setTitle("Replace saved list?")
-                .setMessage("Your current item names will replace \"" + selected.name + "\". This does not change your current list.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Replace", { dialog, which ->
-                    val savedLists: ArrayList<SavedList> = store.savedLists()
-                    replaceSavedList(savedLists, selected.name, cleanListNames(currentItemNameList()))
-                    store.saveSavedLists(savedLists)
-                 })
-                .show()
+            .setTitle("Replace saved list?")
+            .setMessage("Replace \"$name\" with your current $content? Your current list will not change.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Replace") { _, _ ->
+                val lists = store.readSavedShoppingLists()
+                val index = lists.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+                val replacement = ShoppingList(name, currentSavedItems(), saveDetails)
+                if (index >= 0) lists[index] = replacement else lists.add(replacement)
+                store.saveShoppingLists(lists)
+            }.showColored()
     }
 
-    private fun confirmLoadSavedList(selected: SavedList) {
+    private fun confirmLoadSavedList(selected: ShoppingList) {
         AlertDialog.Builder(this)
                 .setTitle("Use \"" + selected.name + "\"")
-                .setMessage("Choose how its item names should affect your current list.")
+                .setMessage(if (selected.hasDetails)
+                    "Load item names, prices, quantities, and weight mode. Items will start unchecked."
+                    else "Choose how its item names should affect your current list.")
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Add to current", { dialog, which -> addSavedListToCurrent(selected) })
                 .setPositiveButton("Replace current", { dialog, which -> replaceCurrentWithSavedList(selected) })
-                .show()
+                .showColored()
     }
 
-    private fun addSavedListToCurrent(selected: SavedList) {
-        for (name in selected.itemNames) {
-            val item: ShoppingItem = ShoppingItem()
-            item.name = name
-            item.qty = 1.0
+    private fun addSavedListToCurrent(selected: ShoppingList) {
+        for (saved in selected.items) {
+            val item = saved.copy().apply { inCart = false }
             item.order = nextOrder()
             items.add(item)
         }
@@ -445,12 +540,10 @@ class MainActivity : Activity() {
         recalc()
     }
 
-    private fun replaceCurrentWithSavedList(selected: SavedList) {
+    private fun replaceCurrentWithSavedList(selected: ShoppingList) {
         items.clear()
-        for (i in 0 until selected.itemNames.size) {
-            val item: ShoppingItem = ShoppingItem()
-            item.name = selected.itemNames.get(i)
-            item.qty = 1.0
+        for (i in selected.items.indices) {
+            val item = selected.items[i].copy().apply { inCart = false }
             item.order = (i + 1) * 10
             items.add(item)
         }
@@ -459,19 +552,21 @@ class MainActivity : Activity() {
         recalc()
     }
 
-    private fun showSavedListEditor(selected: SavedList) {
+    private fun showSavedListEditor(selected: ShoppingList) {
         val nameInput: EditText = input("Saved list name", false)
         nameInput.setText(selected.name)
         nameInput.setSingleLine(true)
         nameInput.setPadding(dp(12), dp(6), dp(12), dp(6))
         val listInput: EditText = multilineListInput()
-        listInput.setText(joinListNames(selected.itemNames))
+        listInput.setText(selected.items.joinToString("\n") { it.name })
         val wrap: LinearLayout = column()
         wrap.setPadding(dp(18), dp(8), dp(18), 0)
         wrap.addView(nameInput, dialogNameInputParams())
         wrap.addView(listInput, matchWrap(top(ShoppingStyle.FIELD_GAP_DP)))
         val dialog: AlertDialog = AlertDialog.Builder(this)
-                .setMessage("One item per line. Changes affect only this saved list.")
+                .setMessage(if (selected.hasDetails)
+                    "One item per line. Unchanged names keep their details. New or renamed items start without details. Changes affect only this saved list."
+                    else "One item per line. Changes affect only this saved list.")
                 .setView(wrap)
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Delete", null)
@@ -484,20 +579,23 @@ class MainActivity : Activity() {
                     nameInput.setError("Enter a saved list name")
                     return@saveEdits
                 }
-                val savedLists: ArrayList<SavedList> = store.savedLists()
+                val savedLists: ArrayList<ShoppingList> = store.readSavedShoppingLists()
                 for (savedList in savedLists) {
                     if (!savedList.name.equals(selected.name, ignoreCase = true) && savedList.name.equals(name, ignoreCase = true)) {
                         nameInput.setError("A saved list already uses this name")
                         return@saveEdits
                     }
                 }
-                updateSavedList(savedLists, selected.name, name, cleanListNames(listInput.getText().toString()))
-                store.saveSavedLists(savedLists)
+                val updated = ShoppingList(name,
+                    mergeSavedNames(selected.items, listInput.text.toString()), selected.hasDetails)
+                val index = savedLists.indexOfFirst { it.name == selected.name }
+                if (index >= 0) savedLists[index] = updated else savedLists.add(updated)
+                store.saveShoppingLists(savedLists)
                 dialog.dismiss()
              })
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener({ v -> confirmDeleteSavedList(selected.name, dialog) })
          })
-        dialog.show()
+        dialog.showColored()
     }
 
     private fun confirmDeleteSavedList(name: String, editorDialog: AlertDialog) {
@@ -506,36 +604,37 @@ class MainActivity : Activity() {
                 .setMessage("\"" + name + "\" will be permanently deleted. Your current list will not change.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", { dialog, which ->
-                    val savedLists: ArrayList<SavedList> = store.savedLists()
+                    val savedLists: ArrayList<ShoppingList> = store.readSavedShoppingLists()
                     for (i in savedLists.size - 1 downTo 0) {
                         if (savedLists.get(i).name.equals(name)) {
                             savedLists.removeAt(i)
                         }
                     }
-                    store.saveSavedLists(savedLists)
+                    store.saveShoppingLists(savedLists)
                     editorDialog.dismiss()
                  })
-                .show()
+                .showColored()
     }
 
-    private fun replaceSavedList(savedLists: ArrayList<SavedList>, name: String, names: ArrayList<String>) {
-        for (i in 0 until savedLists.size) {
-            if (savedLists.get(i).name.equals(name, ignoreCase = true)) {
-                savedLists.set(i, SavedList(savedLists.get(i).name, names))
-                return
-            }
+    private fun currentSavedItems(): List<ShoppingItem> {
+        sortItems()
+        return items.filter { it.name.trim { c -> c <= ' ' }.isNotEmpty() }.map {
+            it.copy().apply { name = name.trim { c -> c <= ' ' }; inCart = false }
         }
-        savedLists.add(SavedList(name, names))
     }
 
-    private fun updateSavedList(savedLists: ArrayList<SavedList>, originalName: String, updatedName: String, names: ArrayList<String>) {
-        for (i in 0 until savedLists.size) {
-            if (savedLists.get(i).name.equals(originalName)) {
-                savedLists.set(i, SavedList(updatedName, names))
-                return
-            }
+    // Match occurrences by name only. Positional fallback can transfer a product's
+    // price/weight to an unrelated inserted or renamed line. Never mutate the source.
+    private fun mergeSavedNames(original: List<ShoppingItem>, raw: String): List<ShoppingItem> {
+        val remaining = original.toMutableList()
+        // Saved names are literal product names, not pasted bullet-list syntax.
+        val names = raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+            .map { it.trim { c -> c <= ' ' } }.filter { it.isNotEmpty() }
+        return names.mapIndexed { index, name ->
+            val match = remaining.indexOfFirst { it.name == name }
+            val item = if (match >= 0) remaining.removeAt(match).copy() else ShoppingItem()
+            item.apply { this.name = name; order = (index + 1) * 10; inCart = false }
         }
-        savedLists.add(SavedList(updatedName, names))
     }
 
     private fun showListViewDialog() {
@@ -573,7 +672,7 @@ class MainActivity : Activity() {
              }, 180)
          })
 
-        dialog.show()
+        dialog.showColored()
     }
 
     private fun enterReorderMode() {
@@ -745,11 +844,25 @@ class MainActivity : Activity() {
         }
         if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
             stopReorderAutoScroll()
-            if (!drag.finished && rows.indexOfChild(drag.placeholder) >= 0) {
-                val destination: Int = rows.indexOfChild(drag.placeholder)
-                rows.removeView(drag.placeholder)
-                rows.addView(drag.row, destination)
+            if (!drag.finished && drag.placeholder.parent === rows) {
+                // Android is iterating its interested-child set during ENDED.
+                // Adding a drag-aware row here mutates that set and crashes a
+                // rejected drop (for example, over the totals/header area).
                 drag.finished = true
+                val staged = reorderItems
+                rows.post {
+                    // Save/Cancel, recreation or another rebuild may have
+                    // replaced this hierarchy before the queued cleanup runs.
+                    if (reordering && reorderItems === staged &&
+                            drag.placeholder.parent === rows && drag.row.parent == null) {
+                        val originalIndex = staged?.indexOf(drag.item) ?: -1
+                        if (originalIndex >= 0) {
+                            rows.removeView(drag.placeholder)
+                            // A rejected drop must not change the staged order.
+                            rows.addView(drag.row, originalIndex + 1)
+                        }
+                    }
+                }
             }
             return true
         }
@@ -772,6 +885,7 @@ class MainActivity : Activity() {
     }
 
     private fun rebuildList() {
+        cancelItemMotion()
         cancelPendingItemCallbacks()
         rebuilding = true
         if (reordering) {
@@ -845,6 +959,21 @@ class MainActivity : Activity() {
             } else {
                 price.setText(money.format(item.price))
             }
+            if (!quickCentsEntry) {
+                price.acceptCurrencyCharacters(money)
+                price.limitCurrencyDecimals { money }
+                price.setSelectAllOnFocus(true)
+                price.tag = "direct-price"
+            } else {
+                price.tag = "quick-price"
+                price.setOnClickListener { moveQuickPriceCaret(price) }
+                price.setOnTouchListener { _, event ->
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        price.post { if (price.hasFocus()) moveQuickPriceCaret(price) }
+                    }
+                    false
+                }
+            }
             fields.addView(inputBox(price), weightWrap(1f))
             itemInputs.add(ItemInput(item, price, 1))
 
@@ -903,6 +1032,7 @@ class MainActivity : Activity() {
              })
             price.setOnFocusChangeListener({ v, hasFocus ->
                 if (hasFocus) {
+                    if (quickCentsEntry) moveQuickPriceCaret(price)
                     scrollInputIntoView(price)
                 } else if (!quickCentsEntry) {
                     formatPriceInput(price)
@@ -1110,15 +1240,118 @@ class MainActivity : Activity() {
         totalView.setText(money.format(totals.total))
         remainingView.setText(if (budget > 0) money.format(budget - totals.total) else "--")
         remainingView.setTextColor(if (budget > 0 && budget - totals.total < 0) danger else text)
+        (remainingView.parent as View).contentDescription = "Edit total budget. " +
+            (if (budget > 0) "Budget ${money.format(budget)}. Remaining ${remainingView.text}" else "No budget set")
+        (taxView.parent as View).contentDescription = "Edit tax rate. ${trimNumber(taxRate)} percent. Tax ${taxView.text}"
     }
 
-    private fun metric(parent: LinearLayout, label: String): TextView {
+    private fun metric(parent: LinearLayout, label: String, editor: String? = null): TextView {
         val box: LinearLayout = column()
         val value: TextView = label("\$0.00", 16, text, true)
         box.addView(label(label, 12, muted, false))
         box.addView(value)
+        if (editor != null) {
+            box.minimumHeight = dp(48)
+            box.gravity = Gravity.CENTER_VERTICAL
+            box.isFocusable = true
+            box.setOnClickListener { showQuickEditor(editor) }
+            val ripple = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            if (ripple.resourceId != 0) box.foreground = getDrawable(ripple.resourceId)
+            box.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = "android.widget.Button"
+                }
+            }
+        }
         parent.addView(box, weightWrap(1f))
         return value
+    }
+
+    private fun showQuickEditor(kind: String, restoredText: String? = null) {
+        if (quickEditor != null) return
+        cancelPendingItemCallbacks()
+        cancelItemMotion()
+        val editingBudget = kind == "budget"
+        val content = column().apply { setPadding(dp(24), dp(8), dp(24), 0) }
+        content.addView(label(if (editingBudget) "How much you want to spend in total. Clear or enter 0 for no budget." else "Percentage applied to the subtotal. Enter 0 for no tax.", 14, muted, false))
+        val field = input(if (editingBudget) "Total budget" else "Tax rate (%)", false).apply {
+            contentDescription = if (editingBudget) "Total budget" else "Tax rate (%)"
+            isSaveEnabled = false
+            minimumHeight = dp(48)
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            setText(restoredText ?: if (editingBudget) { if (budget == 0.0) "" else money.format(budget) } else trimNumber(taxRate))
+            if (editingBudget) showCurrencyWhileEditing { money }
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSelectAllOnFocus(true)
+        }
+        content.addView(field, matchWrap(top(12)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (editingBudget) "Total budget" else "Tax rate (%)")
+            .setView(content).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
+        quickEditor = dialog; quickEditorInput = field; quickEditorKind = kind
+        dialog.setOnDismissListener { quickEditor = null; quickEditorInput = null; quickEditorKind = null }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.showColored()
+        fun save() {
+            var raw = field.text.toString().trim()
+            if (editingBudget) {
+                if (money.symbol.isNotEmpty()) raw = raw.replace(money.symbol, "")
+                if (money.groupingSeparator != '\u0000') raw = raw.replace(money.groupingSeparator.toString(), "")
+                raw = raw.replace(money.decimalSeparator, '.').trim()
+            } else raw = raw.replace(',', '.')
+            val amount = if (raw.isBlank()) 0.0 else raw.toDoubleOrNull()
+            if (amount == null || !amount.isFinite() || amount < 0 || !amount.toFloat().isFinite()) {
+                field.error = if (editingBudget) "Enter a valid budget of 0 or more" else "Enter a valid rate of 0 or more"
+                return
+            }
+            // Persist only these two settings; never rewrite items or templates.
+            if (editingBudget) budget = amount else taxRate = amount
+            saveSettings()
+            taxRate = store.taxRate(); budget = store.budget()
+            recalc()
+            dialog.dismiss()
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save() }
+        field.setOnEditorActionListener { _, actionId, event ->
+            if (isEnterAction(actionId, event)) { save(); true } else false
+        }
+        field.requestFocus()
+    }
+
+    private fun cancelItemMotion() {
+        itemScrollAnimator?.cancel()
+        itemScrollAnimator = null
+    }
+
+    private fun scrollCardIntoView(card: View) {
+        if (!isCurrentItemView(card)) return
+        itemScrollAnimator?.cancel()
+        itemScrollAnimator = null
+        val rect = Rect()
+        card.getDrawingRect(rect)
+        scroll.offsetDescendantRectToMyCoords(card, rect)
+        val padding = dp(12)
+        val desired = if (rect.height() <= scroll.height - padding * 2) rect.top - padding else rect.top
+        val maxScroll = (scrollContent.height + scroll.paddingTop + scroll.paddingBottom - scroll.height).coerceAtLeast(0)
+        val target = desired.coerceIn(0, maxScroll)
+        val enabled = motionEnabled()
+        if (!enabled || scroll.scrollY == target) {
+            scroll.scrollTo(0, target)
+            return
+        }
+        val animator = android.animation.ValueAnimator.ofInt(scroll.scrollY, target)
+        itemScrollAnimator = animator
+        animator.duration = 240
+        animator.interpolator = android.view.animation.DecelerateInterpolator()
+        animator.addUpdateListener { scroll.scrollTo(0, it.animatedValue as Int) }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (itemScrollAnimator === animator) itemScrollAnimator = null
+            }
+        })
+        animator.start()
     }
 
     private fun clearList() {
@@ -1230,7 +1463,7 @@ class MainActivity : Activity() {
     private fun input(hint: String, number: Boolean): EditText {
         val input: EditText = EditText(this)
         input.setHint(hint)
-        input.setHintTextColor(ShoppingStyle.INPUT_HINT)
+        input.setHintTextColor(palette.muted)
         input.setTextColor(text)
         input.setTextSize(16f)
         input.setSingleLine(true)
@@ -1267,7 +1500,11 @@ class MainActivity : Activity() {
     private fun focusAndShowKeyboard(input: EditText) {
         if (!isCurrentItemView(input)) return
         input.requestFocus()
-        input.setSelection(input.getText().length)
+        when (input.tag) {
+            "direct-price" -> input.selectAll()
+            "quick-price" -> moveQuickPriceCaret(input)
+            else -> input.setSelection(input.length())
+        }
         scrollInputIntoView(input)
         val imm: InputMethodManager? = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager?
         if (imm != null) {
@@ -1281,15 +1518,8 @@ class MainActivity : Activity() {
             val callback = Runnable {
                 pendingItemScroll = null
                 if (!isCurrentItemView(input)) return@Runnable
-                val rect: Rect = Rect()
-                val itemCard: View = itemCardFor(input)
-                itemCard.getDrawingRect(rect)
-                scroll.offsetDescendantRectToMyCoords(itemCard, rect)
-                val padding: Int = dp(12)
-                val viewportHeight: Int = scroll.getHeight()
-                val visibleHeight: Int = viewportHeight - padding * 2
-                val targetTop: Int = if (rect.height() <= visibleHeight) rect.top - padding else rect.top
-                scroll.smoothScrollTo(0, Math.max(0, targetTop))
+                val itemCard = itemCardFor(input)
+                scrollCardIntoView(itemCard)
             }
             pendingItemScroll = callback
             scroll.postDelayed(callback, 260)
@@ -1381,8 +1611,7 @@ class MainActivity : Activity() {
     }
 
     private fun contrastFor(color: Int): Int {
-        val brightness: Double = (Color.red(color) * 0.299) + (Color.green(color) * 0.587) + (Color.blue(color) * 0.114)
-        return if (brightness > 150) Color.rgb(7, 20, 28) else text
+        return Appearance.onColor(color)
     }
 
     private fun sortItems() {
@@ -1447,17 +1676,6 @@ class MainActivity : Activity() {
         return builder.toString()
     }
 
-    private fun joinListNames(names: ArrayList<String>): String {
-        val builder: StringBuilder = StringBuilder()
-        for (name in names) {
-            if (builder.length > 0) {
-                builder.append('\n')
-            }
-            builder.append(name)
-        }
-        return builder.toString()
-    }
-
     private fun cleanListNames(rawList: String): ArrayList<String> {
         val names: ArrayList<String> = ArrayList()
         val lines: List<String> = rawList.replace('\r', '\n').split("\n")
@@ -1489,7 +1707,7 @@ class MainActivity : Activity() {
     private fun multilineListInput(): EditText {
         val input: EditText = EditText(this)
         input.setHint("One item per line")
-        input.setHintTextColor(ShoppingStyle.INPUT_HINT)
+        input.setHintTextColor(palette.muted)
         input.setTextColor(text)
         input.setTextSize(16f)
         input.setMinLines(8)
@@ -1563,6 +1781,11 @@ class MainActivity : Activity() {
         return raw.replace(Regex("\\D"), "").isEmpty()
     }
 
+    private fun moveQuickPriceCaret(input: EditText) {
+        val lastDigit = input.text.indexOfLast { it.isDigit() }
+        input.setSelection(if (lastDigit >= 0) lastDigit + 1 else input.length())
+    }
+
     private fun formatMoneyAsCents(input: EditText) {
         if (formattingPrice) {
             return
@@ -1576,11 +1799,11 @@ class MainActivity : Activity() {
         } catch (ignored: NumberFormatException) {
             // Keep the input usable if an unusually long number is pasted.
         }
-        val formatted: String = if (digits.isEmpty()) priceStartText() else money.format(cents / 100.0)
+        val formatted: String = if (digits.isEmpty()) priceStartText() else money.format(cents / Math.pow(10.0, money.fractionDigits.toDouble()))
         if (!formatted.equals(input.getText().toString())) {
             formattingPrice = true
             input.setText(formatted)
-            input.setSelection(formatted.length)
+            moveQuickPriceCaret(input)
             formattingPrice = false
         }
     }
