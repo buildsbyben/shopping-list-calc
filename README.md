@@ -16,7 +16,8 @@ ads, cloud sync, or a long list of unnecessary features.
 
 - Builds a shopping list you can drag to reorder, with edge scrolling for longer lists.
 - Saves named list templates you can load, overwrite, rename, edit, or delete.
-- Loads saved item names by adding them to the current list or replacing it.
+- Optionally saves prices, quantities and weight mode alongside item names.
+- Loads saved lists by adding to the current list or replacing it.
 - Tracks item prices and quantities, including weight-based prices per pound,
   kilogram, ounce, or gram.
 - Keeps a live subtotal, sales tax, total, and remaining budget.
@@ -28,35 +29,28 @@ ads, cloud sync, or a long list of unnecessary features.
   to add another item.
 - Keeps completed items compact and easy to reopen and edit.
 - Clears trip values while keeping item names, or deletes the current list.
-- Uses a native dark interface without an account, ads, analytics, or cloud sync.
+- Offers Midnight, Slate, Paper and Light themes with preset or custom accents.
+- Uses dedicated Settings pages and quick Tax/Remaining editors.
+- Works offline without an account, ads, analytics, or cloud sync.
 
 ### Saved lists
 
-Open **Saved lists** from the menu to save the current item names as a named
-list, load a saved list, or edit one. Templates store **item names only**, not
-prices, quantities, weight modes, or checked status.
+Open **Saved lists** from the menu to save, load or edit a reusable list. By default, saved lists contain item names only. Enable **Include prices and quantities** to also retain prices, quantities and weight mode. Weight units remain a global setting; checked status is never stored in saved lists.
 
-**Add to current** appends the saved names without changing existing items.
-**Replace current** discards the current items and their trip values and starts
-with the saved names. Loaded items start unchecked, with quantity 1 and no price.
-Editing or deleting a saved template does not change the current shopping list.
+**Add to current** appends the saved items without changing existing items. **Replace current** replaces the current list. Loaded items always start unchecked. Names-only templates start with quantity 1 and no price; detailed lists restore their stored values.
+
+The saved-list editor changes names. To update prices or quantities, load the list, edit its current items, then overwrite the saved list. Editing or deleting a saved list does not change the current shopping list.
+
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/01-shopping-list.png" alt="Shopping list with item prices, quantities, and remaining budget" width="240">
-  <img src="docs/screenshots/02-menu.png" alt="Menu with settings, list editing, reordering, and saved lists" width="240">
-  <img src="docs/screenshots/03-settings.png" alt="Settings for budget, sales tax, currency, and price entry" width="240">
+  <img src="docs/screenshots/2.4/01-light-shopping.png" alt="Light theme with blue accent and weighted items" width="240">
+  <img src="docs/screenshots/2.4/02-slate-shopping.png" alt="Slate theme with purple accent" width="240">
 </p>
-
 <p align="center">
-  <img src="docs/screenshots/04-edit-list.png" alt="Edit shopping item names together" width="240">
-  <img src="docs/screenshots/05-reorder-items.png" alt="Drag items into shopping order" width="240">
-  <img src="docs/screenshots/06-saved-lists.png" alt="Save, load, or edit reusable shopping lists" width="240">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/07-clear-delete-list.png" alt="Clear trip values or delete the current list" width="240">
+  <img src="docs/screenshots/2.4/03-paper-settings.png" alt="Paper theme with compact budget and tax settings" width="240">
+  <img src="docs/screenshots/2.4/04-appearance.png" alt="Appearance preview with custom accent choices" width="240">
 </p>
 
 ## Privacy and data
@@ -120,10 +114,9 @@ The release APK is written to:
 app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-To sign your own release, provide `SHOPPING_CALC_STORE_FILE`,
-`SHOPPING_CALC_STORE_PASSWORD`, `SHOPPING_CALC_KEY_ALIAS`, and
-`SHOPPING_CALC_KEY_PASSWORD` through your local environment. The signed output is
-`app/build/outputs/apk/release/app-release.apk`. Never commit signing material.
+For distributable releases, sign the canonical unsigned APK with the established
+release key using `apksigner`, following the [reproducible release procedure](docs/fdroid-reproducible-release.md).
+Do not use Gradle's directly signed output for F-Droid reproduction. Never commit signing material.
 Debug builds use the `.dev` package suffix and can coexist with the release app.
 
 ### Optimized release testing
