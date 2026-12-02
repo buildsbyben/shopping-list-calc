@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="include_saved_details">Include prices and quantities</string> 
+    <string name="saved_list_with_prices">%1$s (with prices)</string> 
+ </resources>
     <string name="total">Total</string>
     <string name="add_item">+ Item</string>
     <string name="subtotal">Subtotal</string>
