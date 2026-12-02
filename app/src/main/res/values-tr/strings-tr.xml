@@ -71,7 +71,7 @@
     <string name="price_first_summary">Yeni ürün eklerken önce fiyat alanı açılır. Sonraki tuşu yeni ürün ekler.</string>
     <string name="weight_unit_section">Ağırlık birimi</string>
     <string name="pounds">Libre (lb)</string>
-    <string name="pounds_summary">Amerika Birleşik Devletleri'nde yaygındır.</string>
+    <string name="pounds_summary">Amerika Birleşik Devletleri\'nde yaygındır.</string>
     <string name="kilograms">Kilogram (kg)</string>
     <string name="kilograms_summary">Çoğu ülkede kullanılan birimdir.</string>
     <string name="ounces">Ons (oz)</string>
