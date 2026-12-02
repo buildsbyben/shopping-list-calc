@@ -19,7 +19,7 @@ internal data class Appearance(val theme: String = "midnight", val color: Int = 
     fun save(prefs: SharedPreferences) { prefs.edit().putString("appearance_theme", theme).putInt("appearance_accent", color).apply() }
     companion object {
         val ids = listOf("midnight", "slate", "paper", "light")
-        val names = listOf("Midnight — pure black", "Slate — soft dark", "Paper — warm off-white", "Light — clean white")
+        val nameResources = listOf(R.string.theme_midnight, R.string.theme_slate, R.string.theme_paper, R.string.theme_light)
         fun read(prefs: SharedPreferences): Appearance {
             val id = prefs.getString("appearance_theme", "midnight")
             return Appearance(if (id in ids) id!! else "midnight", prefs.getInt("appearance_accent", 0xff7dd3fc.toInt()) or Color.BLACK)

@@ -1,6 +1,6 @@
 package io.github.buildsbyben.shoppinglistcalc
 
-import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -26,7 +26,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 
-class SettingsActivity : Activity() {
+class SettingsActivity : LocalizedActivity() {
     private var appearance = Appearance()
     private var pendingAppearance = Appearance()
     private val palette get() = appearance.palette
@@ -96,7 +96,7 @@ class SettingsActivity : Activity() {
         val screen = column().apply { setBackgroundColor(bg) }
         val header = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
         val navigationRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        backButton = button("Back to list").apply {
+        backButton = button(getString(R.string.back_to_list)).apply {
             isAllCaps = false
             textSize = 13f
             minWidth = 0
@@ -105,10 +105,10 @@ class SettingsActivity : Activity() {
             setOnClickListener { goBack() }
         }
         navigationRow.addView(backButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        saveButton = compactSaveButton("Save").apply { setOnClickListener { saveCurrentPage() } }
+        saveButton = compactSaveButton(getString(R.string.save)).apply { setOnClickListener { saveCurrentPage() } }
         navigationRow.addView(saveButton)
         header.addView(navigationRow)
-        pageTitle = label("Settings", 26, text, true)
+        pageTitle = label(getString(R.string.settings_title), 26, text, true)
         header.addView(pageTitle)
         screen.addView(header)
         pageScroll = ScrollView(this).apply { setBackgroundColor(bg) }
@@ -124,22 +124,23 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(12), 0, dp(7))
             }
-            budgetHeading.addView(label("Budget and tax", 16, text, true), LinearLayout.LayoutParams(0, -2, 1f))
-            budgetHeading.addView(compactSaveButton("Save budget & tax").apply {
+            budgetHeading.addView(label(getString(R.string.budget_tax_section), 16, text, true), LinearLayout.LayoutParams(0, -2, 1f))
+            budgetHeading.addView(compactSaveButton(getString(R.string.save_budget_and_tax)).apply {
                 setOnClickListener { saveCurrentPage() }
             })
             rows.addView(budgetHeading)
             addBudgetAndTaxSettings()
-            section("Preferences")
-            menuItem("Money & currency", "Currency, symbol and number formatting", "money")
-            menuItem("Item entry & units", "Price entry, new-item focus and weight unit", "entry")
-            menuItem("Appearance", "Theme and accent color", "appearance")
-            menuItem("About", "Version, project and support links", "about")
+            section(getString(R.string.settings_preferences))
+            menuItem(getString(R.string.money_section), getString(R.string.money_section_summary)) { openPage("money") }
+            menuItem(getString(R.string.entry_section), getString(R.string.entry_section_summary)) { openPage("entry") }
+            menuItem(getString(R.string.appearance_section), getString(R.string.appearance_section_summary)) { openPage("appearance") }
+            menuItem(getString(R.string.settings_language)) { showLanguagePicker() }
+            menuItem(getString(R.string.about_section), getString(R.string.about_section_summary)) { openPage("about") }
         }
         page("money") { addCurrencySettings() }
         page("entry") {
             addEntrySettings()
-            rows.addView(label("Changes save automatically.", 13, muted, false))
+            rows.addView(label(getString(R.string.settings_auto_save), 13, muted, false))
             listOf(priceChoices, flowChoices, weightChoices).forEach { group ->
                 group.setOnCheckedChangeListener { _, _ ->
                     if (!restoringDraft) {
@@ -168,15 +169,38 @@ class SettingsActivity : Activity() {
         showPage("root")
     }
 
-    private fun menuItem(title: String, summary: String, page: String) {
+    private fun menuItem(title: String, summary: String? = null, onClick: () -> Unit) {
         val item = button("$title  ›").apply {
             isAllCaps = false
             textSize = 18f
             minHeight = dp(48)
-            setOnClickListener { openPage(page) }
+            setOnClickListener { onClick() }
         }
         rows.addView(item)
-        rows.addView(label(summary, 13, muted, false).apply { setPadding(dp(8), 0, dp(8), dp(12)) })
+        if (summary != null) {
+            rows.addView(label(summary, 13, muted, false).apply { setPadding(dp(8), 0, dp(8), dp(12)) })
+        }
+    }
+
+    private fun showLanguagePicker() {
+        val tags = listOf(null) + AppLanguage.supportedTags
+        val labels = tags.map { tag ->
+            if (tag == null) {
+                getString(R.string.language_system_default)
+            } else {
+                val locale = Locale.forLanguageTag(tag)
+                locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
+            }
+        }.toTypedArray()
+        val selected = tags.indexOf(AppLanguage.selectedTag(this))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_language)
+            .setSingleChoiceItems(labels, selected) { dialog, position ->
+                dialog.dismiss()
+                AppLanguage.select(this, tags[position])
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     override fun onPause() {
@@ -201,14 +225,14 @@ class SettingsActivity : Activity() {
         pageScroll.addView(pages.getValue(page))
         pageScroll.scrollTo(0, 0)
         pageTitle.textSize = if(page == "root") 26f else 22f
-        pageTitle.text = when(page) {
-            "money" -> "Money & currency"
-            "entry" -> "Item entry & units"
-            "appearance" -> "Appearance"
-            "about" -> "About"
-            else -> "Settings"
-        }
-        backButton.text = if(page == "root") "‹ Back to list" else "‹ Back to Settings"
+        pageTitle.setText(when (page) {
+            "money" -> R.string.money_section
+            "entry" -> R.string.entry_section
+            "appearance" -> R.string.appearance_section
+            "about" -> R.string.about_section
+            else -> R.string.settings_title
+        })
+        backButton.setText(if (page == "root") R.string.back_to_list else R.string.back_to_settings)
         updateSaveButton()
         currentFocus?.clearFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -218,7 +242,7 @@ class SettingsActivity : Activity() {
     private fun updateSaveButton() {
         saveButton.visibility = if (currentPage == "appearance" ||
             (currentPage == "money" && selectedIndex(currencyChoices) == 4)) View.VISIBLE else View.GONE
-        saveButton.text = if (currentPage == "money") "Save format" else "Save appearance"
+        saveButton.setText(if (currentPage == "money") R.string.save_format else R.string.save_appearance)
     }
 
     private fun openPage(page: String) {
@@ -244,72 +268,72 @@ class SettingsActivity : Activity() {
     }
 
     private fun addEntrySettings() {
-        section("Price entry")
+        section(getString(R.string.price_entry_section))
         priceChoices = radios()
         val quickCents = store.quickCentsEntry()
 
         priceChoices.let { safeChoices ->
             addRadio(
                 safeChoices,
-                "Direct amount entry",
-                "Type an amount normally, such as 12.50 or 12,50.",
+                getString(R.string.direct_amount_entry),
+                getString(R.string.direct_amount_summary),
                 !quickCents
             )
             addRadio(
                 safeChoices,
-                "Quick cents entry",
-                "Digits shift into cents as you type.",
+                getString(R.string.quick_cents_entry),
+                getString(R.string.quick_cents_summary),
                 quickCents
             )
             rows.addView(priceChoices)
         }
 
-        section("New item focus")
+        section(getString(R.string.new_item_focus_section))
         flowChoices = radios()
         val quickEntry = store.quickEntry()
 
         flowChoices.let { safeChoices ->
             addRadio(
                 group = safeChoices,
-                title = "Name first",
-                summary = "New items start at the item name field.",
+                title = getString(R.string.name_first),
+                summary = getString(R.string.name_first_summary),
                 checked = !quickEntry
             )
             addRadio(
                 safeChoices,
-                "Price first",
-                "New items start at the price field. Next adds another item.",
+                getString(R.string.price_first),
+                getString(R.string.price_first_summary),
                 quickEntry
             )
             rows.addView(flowChoices)
         }
 
-        section("Weight unit")
+        section(getString(R.string.weight_unit_section))
         weightChoices = radios()
 
         weightChoices.let { safeChoice ->
             addRadio(
                 safeChoice,
-                "Pounds (lb)",
-                "Common in the United States.",
+                getString(R.string.pounds),
+                getString(R.string.pounds_summary),
                 "lb" == store.weightUnit()
             )
             addRadio(
                 safeChoice,
-                "Kilograms (kg)",
-                "Common in most countries.",
+                getString(R.string.kilograms),
+                getString(R.string.kilograms_summary),
                 "kg" == store.weightUnit()
             )
             addRadio(
                 safeChoice,
-                "Ounces (oz)",
-                "Useful for smaller US measurements.",
+                getString(R.string.ounces),
+                getString(R.string.ounces_summary),
                 "oz" == store.weightUnit()
             )
             addRadio(
                 safeChoice,
-                "Grams (g)",
-                "Useful for smaller metric measurements.",
+                getString(R.string.grams),
+                getString(R.string.grams_summary),
                 "g" == store.weightUnit()
             )
             rows.addView(weightChoices)
@@ -319,20 +343,20 @@ class SettingsActivity : Activity() {
 
     private fun addAboutSettings() {
         val about = card()
-        about.addView(label("Shopping List Calculator", 17, text, true))
-        val version = label("Version " + appVersion(), 13, muted, false)
+        about.addView(label(getString(R.string.app_title), 17, text, true))
+        val version = label(getString(R.string.version, appVersion().orEmpty()), 13, muted, false)
         version.setPadding(0, dp(3), 0, dp(9))
         about.addView(version)
 
-        val github = button("GitHub repository")
+        val github = button(getString(R.string.github_repository))
         github.setOnClickListener { openUrl("https://github.com/buildsbyben/shopping-list-calc") }
         about.addView(github)
 
-        val issues = button("Report an issue")
+        val issues = button(getString(R.string.report_issue))
         issues.setOnClickListener { openUrl("https://github.com/buildsbyben/shopping-list-calc/issues") }
         about.addView(issues, top(8))
 
-        val fdroid = button("Get updates on F-Droid")
+        val fdroid = button(getString(R.string.fdroid_updates))
         fdroid.setOnClickListener { openUrl("https://f-droid.org/packages/io.github.buildsbyben.shoppinglistcalc/") }
         about.addView(fdroid, top(8))
         rows.addView(about)
@@ -345,7 +369,7 @@ class SettingsActivity : Activity() {
         fields.orientation = LinearLayout.HORIZONTAL
 
         val taxField = column()
-        taxField.addView(label("Tax rate (%)", 16, text, true))
+        taxField.addView(label(getString(R.string.tax_rate), 16, text, true))
         taxInput = input("", trimNumber(store.taxRate()), true)
         taxField.addView(taxInput, top(5))
 
@@ -354,7 +378,7 @@ class SettingsActivity : Activity() {
         val budget = store.budget()
 
         val budgetField = column()
-        budgetField.addView(label("Budget", 16, text, true))
+        budgetField.addView(label(getString(R.string.budget), 16, text, true))
 
         val budgetText = if (budget == 0.0) "" else formatBudget(budget, format)
         budgetInput = input("", budgetText, false)
@@ -382,7 +406,7 @@ class SettingsActivity : Activity() {
         }
         customFormat = container
 
-        container.addView(label("Custom format", 16, text, true))
+        container.addView(label(getString(R.string.custom_format), 16, text, true))
 
         symbol = input("", value.symbol, false)
         decimal = input("", value.decimalSeparator.toString(), false)
@@ -393,16 +417,16 @@ class SettingsActivity : Activity() {
         )
         digits = input("", value.fractionDigits.toString(), true)
 
-        container.addView(inputRow("Currency symbol", symbol, 6))
-        container.addView(inputRow("Decimal separator (. or ,)", decimal, 8))
-        container.addView(inputRow("Thousands separator (, . space, or blank)", grouping, 8))
-        container.addView(inputRow("Decimal places (0–3)", digits, 8))
-        container.addView(label("Symbol placement", 14, text, true), top(10))
+        container.addView(inputRow(getString(R.string.currency_symbol), symbol, 6))
+        container.addView(inputRow(getString(R.string.decimal_separator_label), decimal, 8))
+        container.addView(inputRow(getString(R.string.thousands_separator_label), grouping, 8))
+        container.addView(inputRow(getString(R.string.decimal_places), digits, 8))
+        container.addView(label(getString(R.string.symbol_placement), 14, text, true), top(10))
 
         val posGroup = radios()
         symbolPosition = posGroup
-        addRadio(posGroup, "Before amount", "$1,234.56", !value.symbolAfter)
-        addRadio(posGroup, "After amount", "1.234,56 $", value.symbolAfter)
+        addRadio(posGroup, getString(R.string.before_amount), "$1,234.56", !value.symbolAfter)
+        addRadio(posGroup, getString(R.string.after_amount), "1.234,56 $", value.symbolAfter)
         container.addView(posGroup)
 
         parent.addView(container)
@@ -412,9 +436,9 @@ class SettingsActivity : Activity() {
     private fun addCurrencySettings() {
         val current = store.currencyFormat()
         val money = card()
-        money.addView(label("Currency format", 17, text, true))
+        money.addView(label(getString(R.string.currency_format), 17, text, true))
         val note = label(
-            "Currency presets save automatically. Custom format uses Save format. This app does not read your device region or location.",
+            getString(R.string.currency_region_note),
             13,
             muted,
             false
@@ -426,33 +450,33 @@ class SettingsActivity : Activity() {
         currencyChoices.let { safeChoices ->
             addRadio(
                 safeChoices,
-                "US Dollar",
+                getString(R.string.us_dollar),
                 "$1,234.56",
                 isFormat(current, "$", false, '.', ',', 2)
             )
             addRadio(
                 safeChoices,
-                "Euro",
+                getString(R.string.euro),
                 "€1.234,56",
                 isFormat(current, "€", false, ',', '.', 2)
             )
             addRadio(
                 safeChoices,
-                "British Pound",
+                getString(R.string.british_pound),
                 "£1,234.56",
                 isFormat(current, "£", false, '.', ',', 2)
             )
             addRadio(
                 safeChoices,
-                "Japanese Yen",
+                getString(R.string.japanese_yen),
                 "¥1,235",
                 isFormat(current, "¥", false, '.', ',', 0)
             )
             val custom = !isPreset(current)
             addRadio(
                 safeChoices,
-                "Custom format",
-                "Choose your own symbol and separators.",
+                getString(R.string.custom_format),
+                getString(R.string.custom_format_summary),
                 custom
             )
 
@@ -487,7 +511,7 @@ class SettingsActivity : Activity() {
                 val currency = selectedIndex(currencyChoices)
                 val format = if(currency < 4) presetFormat(currency) else customFormatPreview()
                 if (format.decimalSeparator == format.groupingSeparator && format.groupingSeparator != '\u0000') {
-                    grouping.error = "Use a different separator than decimal."
+                    grouping.error = getString(R.string.different_separator_error)
                     grouping.requestFocus()
                     return false
                 }

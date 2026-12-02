@@ -10,7 +10,7 @@ import android.widget.*
 import java.util.Locale
 
 /** Native controls only: no bundled color-picker library, fonts or artwork. */
-internal class AppearanceEditor(activity: Activity, initial: Appearance) {
+internal class AppearanceEditor(private val activity: Activity, initial: Appearance) {
     private var choice = initial
     private lateinit var hex: EditText
     private lateinit var restoreAction: (Appearance, String) -> Unit
@@ -19,7 +19,7 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
     val customExpanded get() = customControls.visibility == View.VISIBLE
     fun setCustomExpanded(expanded: Boolean) {
         customControls.visibility = if (expanded) View.VISIBLE else View.GONE
-        customToggle.text = if (expanded) "Custom color ▴" else "Custom color ▾"
+        customToggle.text = activity.getString(R.string.appearance_custom_color, if (expanded) "▴" else "▾")
     }
     val view: LinearLayout
     val draft get() = choice
@@ -29,7 +29,7 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
     fun selection(): Appearance? {
         if (!rawHex.trim().removePrefix("#").matches(Regex("[0-9a-fA-F]{6}"))) {
             setCustomExpanded(true)
-            hex.error = "Enter six hex digits, such as #7DD3FC"
+            hex.error = activity.getString(R.string.appearance_hex_error)
             hex.requestFocus()
             return null
         }
@@ -43,28 +43,34 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
     view = content
     fun label(value:String)=TextView(this).apply { text=value; textSize=14f; setPadding(0,dp(8),0,dp(4)); content.addView(this) }
     val sample=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12)) }
-    val previewLabel=TextView(this).apply { text="COLOR PREVIEW"; textSize=12f }
-    val previewNote=TextView(this).apply { text="Preview your colors here. Save applies them; Back discards changes."; textSize=13f; setPadding(0,dp(8),0,0) }
-    val sampleTitle=TextView(this).apply { text="Shopping list · $12.50"; textSize=18f }
-    val sampleText=TextView(this).apply { text="Text and surfaces stay coordinated."; textSize=14f; setPadding(0,dp(6),0,dp(6)) }
-    val sampleButton=Button(this).apply { text="Accent preview"; isClickable=false }
+    val previewLabel=TextView(this).apply { setText(R.string.appearance_preview_title); textSize=12f }
+    val previewNote=TextView(this).apply { setText(R.string.appearance_preview_note); textSize=13f; setPadding(0,dp(8),0,0) }
+    val sampleTitle=TextView(this).apply { setText(R.string.appearance_sample_title); textSize=18f }
+    val sampleText=TextView(this).apply { setText(R.string.appearance_sample_text); textSize=14f; setPadding(0,dp(6),0,dp(6)) }
+    val sampleButton=Button(this).apply { setText(R.string.appearance_sample_button); isClickable=false }
     sample.addView(previewLabel);sample.addView(sampleTitle);sample.addView(sampleText);sample.addView(sampleButton);sample.addView(previewNote)
     content.addView(sample)
-    label("Theme")
+    label(getString(R.string.appearance_theme))
     val themes=Spinner(this).apply {
-        contentDescription="Theme"
-        adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,Appearance.names)
+        contentDescription=getString(R.string.appearance_theme)
+        adapter=ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, Appearance.nameResources.map { getString(it) })
         setSelection(Appearance.ids.indexOf(choice.theme))
         minimumHeight=dp(48)
     }
     content.addView(themes)
-    label("Accent color")
+    label(getString(R.string.appearance_accent))
     val swatches=LinearLayout(this)
     val presets=listOf(0xff7dd3fc,0xffa78bfa,0xfff472b6,0xfffb923c,0xfffacc15,0xff4ade80)
-    val presetNames=listOf("Blue","Purple","Pink","Orange","Yellow","Green")
-    hex=EditText(this).apply { hint="#RRGGBB"; contentDescription="Hex accent color"; setSingleLine(true); inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+    val presetDescriptions = listOf(
+        R.string.appearance_blue_accent, R.string.appearance_purple_accent,
+        R.string.appearance_pink_accent, R.string.appearance_orange_accent,
+        R.string.appearance_yellow_accent, R.string.appearance_green_accent
+    )
+    hex=EditText(this).apply { hint="#RRGGBB"; contentDescription=getString(R.string.appearance_hex_accent); setSingleLine(true); inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
     val sliders=ArrayList<SeekBar>()
     val sliderLabels=ArrayList<TextView>()
+    val channelNames = listOf(R.string.appearance_red, R.string.appearance_green, R.string.appearance_blue).map { getString(it) }
+    val channelDescriptions = listOf(R.string.appearance_red_channel, R.string.appearance_green_channel, R.string.appearance_blue_channel)
     fun update() {
         syncing=true
         val p=choice.palette
@@ -76,12 +82,15 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
         sampleButton.setBackgroundColor(choice.color);sampleButton.setTextColor(Appearance.onColor(choice.color))
         hex.setText(String.format(Locale.ROOT,"#%06X",choice.color and 0xffffff));hex.error=null
         val channels=listOf(Color.red(choice.color),Color.green(choice.color),Color.blue(choice.color))
-        sliders.forEachIndexed { i,s -> s.progress=channels[i];sliderLabels[i].text=listOf("Red","Green","Blue")[i]+": "+channels[i] }
+        sliders.forEachIndexed { index, slider ->
+            slider.progress = channels[index]
+            sliderLabels[index].text = getString(R.string.appearance_channel_value, channelNames[index], channels[index])
+        }
         syncing=false
     }
     presets.forEachIndexed { i,c ->
         val b=Button(this).apply {
-            text="●";contentDescription=presetNames[i]+" accent";setTextColor(Appearance.onColor(c.toInt()));setBackgroundTintList(ColorStateList.valueOf(c.toInt()))
+            text="●";contentDescription=getString(presetDescriptions[i]);setTextColor(Appearance.onColor(c.toInt()));setBackgroundTintList(ColorStateList.valueOf(c.toInt()))
             setPadding(0,0,0,0);minimumWidth=0;minimumHeight=dp(48)
             setOnClickListener { choice=choice.copy(color=c.toInt());update() }
         }
@@ -94,10 +103,10 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
     content.addView(customControls)
     setCustomExpanded(false)
     customControls.addView(hex)
-    for(i in 0..2) {
-        val name=listOf("Red","Green","Blue")[i]
+    for (i in channelNames.indices) {
+        val name=channelNames[i]
         sliderLabels.add(TextView(this).apply { text=name; textSize=14f; customControls.addView(this) })
-        val slider=SeekBar(this).apply { max=255;contentDescription=name+" color channel";minimumHeight=dp(40) }
+        val slider=SeekBar(this).apply { max=255;contentDescription=getString(channelDescriptions[i]);minimumHeight=dp(40) }
         sliders.add(slider);customControls.addView(slider,LinearLayout.LayoutParams(-1,dp(48)))
         slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(s:SeekBar) {}
@@ -107,7 +116,7 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
             }
         })
     }
-    customControls.addView(TextView(this).apply { text="Any color is supported. Accent text uses a readable shade when needed."; textSize=14f })
+    customControls.addView(TextView(this).apply { setText(R.string.appearance_custom_color_note); textSize=14f })
     themes.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
         override fun onNothingSelected(parent:AdapterView<*>?) {}
         override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { if (choice.theme != Appearance.ids[position]) { choice=choice.copy(theme=Appearance.ids[position]);update() } }
@@ -127,7 +136,7 @@ internal class AppearanceEditor(activity: Activity, initial: Appearance) {
     update()
     restoreAction = { value, raw -> choice=value;themes.setSelection(Appearance.ids.indexOf(value.theme));update();hex.setText(raw) }
     customControls.addView(Button(this).apply {
-        text = "Reset colors"
+        setText(R.string.appearance_reset_colors)
         setOnClickListener { choice=Appearance();themes.setSelection(0);update() }
     })
     } }
