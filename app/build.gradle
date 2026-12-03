@@ -7,6 +7,17 @@ android {
     namespace "io.github.buildsbyben.shoppinglistcalc"
     compileSdk 35
 
+    androidResources {
+        generateLocaleConfig true
+    }
+
+    bundle {
+        language {
+            // Keep every in-app language available after installation.
+            enableSplit = false
+        }
+    }
+
     def releaseStoreFile = System.getenv("SHOPPING_CALC_STORE_FILE")
 
     signingConfigs {
