@@ -134,7 +134,7 @@ class SettingsActivity : LocalizedActivity() {
             menuItem(getString(R.string.money_section), getString(R.string.money_section_summary)) { openPage("money") }
             menuItem(getString(R.string.entry_section), getString(R.string.entry_section_summary)) { openPage("entry") }
             menuItem(getString(R.string.appearance_section), getString(R.string.appearance_section_summary)) { openPage("appearance") }
-            menuItem(getString(R.string.settings_language)) { showLanguagePicker() }
+            menuItem(getString(R.string.settings_language), getString(R.string.language_section_summary)) { showLanguagePicker() }
             menuItem(getString(R.string.about_section), getString(R.string.about_section_summary)) { openPage("about") }
         }
         page("money") { addCurrencySettings() }

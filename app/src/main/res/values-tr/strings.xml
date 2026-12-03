@@ -30,7 +30,7 @@
     <string name="replace_saved_list_message">\"%1$s\" listesinin yerine yalnızca mevcut ürün adları kaydedilsin mi? Mevcut listeniz değişmez.</string>
     <string name="replace">Değiştir</string>
     <string name="use_saved_list_title">\"%1$s\" listesini kullan</string>
-    <string name="load_saved_list_message">Ürün adlarının mevcut listenizi nasıl etkileyeceğini seçin.</string>
+    <string name="load_saved_list_message">Bu ürün adlarını mevcut listenize eklemeyi veya mevcut listenizi bunlarla değiştirmeyi seçin.</string>
     <string name="add_to_current">Mevcut listeye ekle</string>
     <string name="replace_current">Mevcut listenin yerini alsın</string>
     <string name="saved_list_name">Kayıtlı liste adı</string>
@@ -96,7 +96,7 @@
     <string name="before_amount">Tutardan önce</string>
     <string name="after_amount">Tutardan sonra</string>
     <string name="currency_format">Para birimi biçimi</string>
-    <string name="currency_region_note">Hazır para birimi biçimleri otomatik olarak kaydedilir. Özel biçimler için Biçimi kaydet’e dokunun. Uygulama cihazınızın bölge ayarını veya konumunu okumaz.</string>
+    <string name="currency_region_note">Hazır para birimi biçimleri otomatik olarak kaydedilir. Özel bir biçim için Biçimi kaydet’e dokunun. Para birimi, cihazınızın diline veya bölgesine göre seçilmez. Konumunuza erişilmez.</string>
     <string name="us_dollar">ABD Doları</string>
     <string name="euro">Euro</string>
     <string name="british_pound">İngiliz Sterlini</string>
@@ -104,6 +104,7 @@
     <string name="custom_format_summary">Kendi simgenizi ve ayırıcılarınızı seçin.</string>
     <string name="different_separator_error">Ondalık ayırıcıdan farklı bir ayırıcı kullanın.</string>
     <string name="settings_language">Dil</string>
+    <string name="language_section_summary">Uygulama dili veya sistem varsayılanı</string>
     <string name="language_system_default">Sistem varsayılanı</string>
     <string name="replace_saved_list_details_message">\"%1$s\" listesinin yerine mevcut ürünleriniz, fiyatları, miktarları ve ağırlık modu kaydedilsin mi? Mevcut listeniz değişmez.</string>
     <string name="load_saved_list_details_message">Ürün adları, fiyatlar, miktarlar ve ağırlık modu yüklenir. Ürünler başlangıçta işaretsiz olur.</string>
