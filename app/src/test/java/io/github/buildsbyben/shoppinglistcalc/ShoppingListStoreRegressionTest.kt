@@ -170,11 +170,14 @@ class ShoppingListStoreRegressionTest {
         assertEquals(listOf("Milk", "\u2003", "\u2003Bread\u2003"), lists.single().items.map { it.name })
     }
 
-    @Test fun invalidNumbersSkipOnlyInvalidItemsWhenSaving() {
+    @Test fun invalidNumbersPreserveLastCompleteSnapshot() {
         val valid = ShoppingItem().apply { name = "Kept"; price = 2.5 }
         val badPrice = ShoppingItem().apply { name = "Bad price"; price = Double.NaN }
         val badQuantity = ShoppingItem().apply { name = "Bad qty"; qty = Double.POSITIVE_INFINITY }
+        store.saveItems(listOf(valid, valid))
+        val snapshot = preferences.getString("items", null)
         store.saveItems(listOf(badPrice, valid, badQuantity, valid))
+        assertEquals(snapshot, preferences.getString("items", null))
         val loaded = arrayListOf<ShoppingItem>()
         store.loadItems(loaded)
         assertEquals(listOf("Kept", "Kept"), loaded.map { it.name })

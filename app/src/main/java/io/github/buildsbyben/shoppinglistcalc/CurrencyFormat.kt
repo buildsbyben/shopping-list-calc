@@ -17,17 +17,20 @@ internal class CurrencyFormat(
     @JvmField val symbol: String = symbol ?: ""
     @JvmField val fractionDigits: Int = fractionDigits.coerceIn(0, 3)
 
-    fun format(amount: Double): String {
+    private val formatter: DecimalFormat = run {
         val symbols = DecimalFormatSymbols.getInstance(Locale.ROOT).apply {
             decimalSeparator = this@CurrencyFormat.decimalSeparator
             groupingSeparator = this@CurrencyFormat.groupingSeparator
         }
-        val pattern = "#,##0" + if (fractionDigits > 0) "." + "0".repeat(fractionDigits) else ""
-        val formatter = DecimalFormat(pattern, symbols).apply {
+        val pattern = "#,##0" + if (this.fractionDigits > 0) "." + "0".repeat(this.fractionDigits) else ""
+        DecimalFormat(pattern, symbols).apply {
             isGroupingUsed = groupingSeparator != '\u0000'
             roundingMode = RoundingMode.HALF_UP
         }
-        val number = formatter.format(amount)
+    }
+
+    fun format(amount: Double): String {
+        val number = synchronized(formatter) { formatter.format(amount) }
         if (symbol.isEmpty()) return number
         return if (symbolAfter) "$number $symbol" else "$symbol$number"
     }
@@ -42,7 +45,7 @@ internal class CurrencyFormat(
         }
         cleaned = cleaned.replace(decimalSeparator, '.')
         return try {
-            BigDecimal(cleaned).setScale(fractionDigits, RoundingMode.HALF_UP).toDouble()
+            BigDecimal(cleaned).setScale(fractionDigits, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() } ?: fallback
         } catch (_: NumberFormatException) {
             fallback
         }
@@ -52,7 +55,7 @@ internal class CurrencyFormat(
         val digits = raw?.replace(Regex("\\D"), "") ?: ""
         if (digits.isEmpty()) return fallback
         return try {
-            BigDecimal(digits).movePointLeft(fractionDigits).toDouble()
+            BigDecimal(digits).movePointLeft(fractionDigits).toDouble().takeIf { it.isFinite() } ?: fallback
         } catch (_: NumberFormatException) {
             fallback
         }

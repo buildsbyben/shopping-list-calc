@@ -53,6 +53,10 @@ class MainActivity : LocalizedActivity() {
     private var quickEditorInput: EditText? = null
     private var quickEditorKind: String? = null
     private var itemScrollAnimator: android.animation.ValueAnimator? = null
+    private var firstResume = true
+    private val saveHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var itemsSavePending = false
+    private val pendingItemsSave = Runnable { flushItemsSave() }
     private var rebuilding: Boolean = false
     private var pendingItemFocus: Runnable? = null
     private var pendingItemScroll: Runnable? = null
@@ -114,6 +118,7 @@ class MainActivity : LocalizedActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        flushItemsSave()
         quickEditorKind?.let { outState.putString("quick_editor", it) }
         quickEditorInput?.let { outState.putString("quick_editor_text", it.text.toString()) }
         super.onSaveInstanceState(outState)
@@ -121,6 +126,7 @@ class MainActivity : LocalizedActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (firstResume) { firstResume = false; return }
         if (::store.isInitialized) {
             if (needsLanguageRefresh() || Appearance.read(getSharedPreferences(PREFS, MODE_PRIVATE)) != appearance) {
                 recreate()
@@ -135,6 +141,7 @@ class MainActivity : LocalizedActivity() {
     }
 
     override fun onPause() {
+        flushItemsSave()
         cancelItemMotion()
         cancelPendingItemCallbacks()
         stopReorderAutoScroll()
@@ -142,6 +149,7 @@ class MainActivity : LocalizedActivity() {
     }
 
     override fun onDestroy() {
+        flushItemsSave()
         quickEditor?.dismiss()
         cancelItemMotion()
         cancelPendingItemCallbacks()
@@ -855,18 +863,18 @@ class MainActivity : LocalizedActivity() {
     }
 
     private fun movePlaceholder(rows: LinearLayout, placeholder: View, y: Float) {
-        rows.removeView(placeholder)
-        rows.addView(placeholder, reorderTargetIndex(rows, y))
-    }
-
-    private fun reorderTargetIndex(rows: LinearLayout, y: Float): Int {
-        for (i in 1 until rows.getChildCount()) {
-            val child: View = rows.getChildAt(i)
-            if (y < child.getTop() + child.getHeight() / 2f) {
-                return i
-            }
+        // Calculate the same insertion index as the placeholder-free list,
+        // without detaching a view when its position has not changed.
+        var target = 1
+        for (i in 1 until rows.childCount) {
+            val child = rows.getChildAt(i)
+            if (child === placeholder) continue
+            if (y < child.top + child.height / 2f) break
+            target++
         }
-        return rows.getChildCount()
+        if (rows.indexOfChild(placeholder) == target) return
+        rows.removeView(placeholder)
+        rows.addView(placeholder, target.coerceAtMost(rows.childCount))
     }
 
     private fun rebuildList() {
@@ -956,6 +964,13 @@ class MainActivity : LocalizedActivity() {
                 price.tag = "direct-price"
             } else {
                 price.tag = "quick-price"
+                price.filters = price.filters + android.text.InputFilter { source, start, end, dest, dstart, dend ->
+                    if (start == end) null else {
+                        val candidate = dest.substring(0, dstart) + source.subSequence(start, end) + dest.substring(dend)
+                        val digits = candidate.filter { it in '0'..'9' }
+                        if (digits.isNotEmpty() && digits.toLongOrNull() == null) dest.subSequence(dstart, dend) else null
+                    }
+                }
                 price.setOnClickListener { moveQuickPriceCaret(price) }
                 price.setOnTouchListener { _, event ->
                     if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
@@ -971,6 +986,10 @@ class MainActivity : LocalizedActivity() {
             if (item.byWeight) {
                 weight = input(getString(R.string.weight_hint), true)
                 weight.setText(if (item.qty == 0.0) "" else trimNumber(item.qty))
+                weight.filters = weight.filters + android.text.InputFilter { source, start, end, dest, dstart, dend ->
+                    val candidate = dest.substring(0, dstart) + source.subSequence(start, end) + dest.substring(dend)
+                    if (start != end && candidate.toDoubleOrNull()?.isFinite() == false) dest.subSequence(dstart, dend) else null
+                }
                 fields.addView(fieldBox(weightUnit, weight), weightWrap(1f, left(ShoppingStyle.FIELD_GAP_DP)))
                 itemInputs.add(ItemInput(item, weight, 2))
             } else {
@@ -1001,11 +1020,11 @@ class MainActivity : LocalizedActivity() {
                         return
                     }
                     item.name = name.getText().toString()
-                    item.price = parseMoney(price, 0.0)
+                    item.price = parseMoney(price, item.price)
                     if (item.byWeight && weight != null) {
-                        item.qty = Math.max(0.0, parseDouble(weight, 0.0))
+                        item.qty = Math.max(0.0, parseDouble(weight, item.qty))
                     }
-                    saveItems()
+                    scheduleItemsSave()
                     recalc()
                 }
             }
@@ -1055,9 +1074,9 @@ class MainActivity : LocalizedActivity() {
              })
             cart.setOnClickListener(completeItem@{ v ->
                 item.name = name.getText().toString().trim { it <= ' ' }
-                item.price = parseMoney(price, 0.0)
+                item.price = parseMoney(price, item.price)
                 if (item.byWeight && weight != null) {
-                    item.qty = Math.max(0.0, parseDouble(weight, 0.0))
+                    item.qty = Math.max(0.0, parseDouble(weight, item.qty))
                 }
                 if (!item.isReadyForCart(quickEntry)) {
                     if (item.name.isEmpty() && !quickEntry) {
@@ -1630,10 +1649,6 @@ class MainActivity : LocalizedActivity() {
         for (i in 0 until names.size) {
             val name: String = names.get(i)
             var item: ShoppingItem? = findUnusedItemByName(originalItems, used, name)
-            if (item == null && i < originalItems.size && !used[i]) {
-                item = originalItems.get(i)
-                used[i] = true
-            }
             if (item == null) {
                 item = ShoppingItem()
                 item.qty = 1.0
@@ -1723,7 +1738,19 @@ class MainActivity : LocalizedActivity() {
         store.saveSettings(taxRate, budget)
     }
 
+    private fun scheduleItemsSave() {
+        itemsSavePending = true
+        saveHandler.removeCallbacks(pendingItemsSave)
+        saveHandler.postDelayed(pendingItemsSave, 250)
+    }
+
+    private fun flushItemsSave() {
+        if (itemsSavePending) saveItems()
+    }
+
     private fun saveItems() {
+        saveHandler.removeCallbacks(pendingItemsSave)
+        itemsSavePending = false
         store.saveItems(items)
     }
 
@@ -1741,9 +1768,9 @@ class MainActivity : LocalizedActivity() {
         try {
             val raw: String = input.getText().toString().trim { it <= ' ' }
             if (raw.isEmpty()) {
-                return fallback
+                return 0.0
             }
-            return java.lang.Double.parseDouble(raw)
+            return java.lang.Double.parseDouble(raw).takeIf { it.isFinite() } ?: fallback
         } catch (ex: NumberFormatException) {
             return fallback
         }
@@ -1751,6 +1778,7 @@ class MainActivity : LocalizedActivity() {
 
     private fun parseMoney(input: EditText, fallback: Double): Double {
         val raw: String = input.getText().toString()
+        if (priceHasNoAmount(input)) return 0.0
         return if (quickCentsEntry) money.parseQuick(raw, fallback) else money.parseDirect(raw, fallback)
     }
 
