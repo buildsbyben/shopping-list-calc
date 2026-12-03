@@ -10,7 +10,7 @@ import android.os.LocaleList
 import java.util.Locale
 
 internal object AppLanguage {
-    val supportedTags = listOf("en", "de", "it", "ru", "tr")
+    val supportedTags = listOf("en", "de", "fr", "it", "ja", "ru", "tr")
     private const val LANGUAGE_TAG = "language_tag"
 
     private fun preferences(context: Context) =
