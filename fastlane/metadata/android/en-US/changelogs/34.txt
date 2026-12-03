@@ -1,0 +1,1 @@
+Choose English, French, German, Italian, Japanese, Russian or Turkish in Settings. All languages work offline. Bulk list edits keep matching items' prices and quantities. Improved handling of excessively large amounts and safer saving. Reduced redundant startup, typing, formatting and reorder work. Thanks to midvella for contributing language support.
