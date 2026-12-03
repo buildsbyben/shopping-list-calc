@@ -23,6 +23,7 @@ class CurrencyEntryIntegrationTest {
         value.forEach { connection.commitText(it.toString(),1) }
     }
     private fun amount():Double {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250))
         val items=arrayListOf<ShoppingItem>();ShoppingListStore(prefs).loadItems(items);return items.single().price
     }
     private fun exercise(format:CurrencyFormat,quick:Boolean,body:(EditText)->Unit) {

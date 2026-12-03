@@ -31,6 +31,7 @@ class DirectAmountTest {
             input.text.insert(4,"9");assertEquals("12.34",input.text.toString())
             input.text.replace(0,input.length(),"9.876");assertEquals("12.34",input.text.toString())
             input.text.replace(0,input.length(),"9.87");assertEquals("9.87",input.text.toString())
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250))
             val items=arrayListOf<ShoppingItem>();ShoppingListStore(prefs).loadItems(items)
             assertEquals(9.87,items.single().price,0.0)
         } finally { c.pause().stop().destroy() }

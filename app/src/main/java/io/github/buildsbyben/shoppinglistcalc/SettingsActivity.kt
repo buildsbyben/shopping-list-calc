@@ -506,7 +506,19 @@ class SettingsActivity : LocalizedActivity() {
 
     private fun saveSection(page: String): Boolean {
         when(page) {
-            "root" -> store.saveSettings(parseDouble(taxInput.text.toString()), parseBudget(budgetInput.text.toString(), budgetFormat))
+            "root" -> {
+                val tax = parseDouble(taxInput.text.toString())
+                val budget = parseBudget(budgetInput.text.toString(), budgetFormat)
+                if (!tax.isFinite() || !tax.toFloat().isFinite() || tax < 0) {
+                    taxInput.error = getString(R.string.invalid_tax_rate)
+                    return false
+                }
+                if (!budget.isFinite() || !budget.toFloat().isFinite() || budget < 0) {
+                    budgetInput.error = getString(R.string.invalid_budget)
+                    return false
+                }
+                store.saveSettings(tax, budget)
+            }
             "money" -> {
                 val currency = selectedIndex(currencyChoices)
                 val format = if(currency < 4) presetFormat(currency) else customFormatPreview()

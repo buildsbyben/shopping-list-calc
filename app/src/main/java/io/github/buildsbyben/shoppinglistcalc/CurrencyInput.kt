@@ -40,7 +40,10 @@ internal fun EditText.limitCurrencyDecimals(format: () -> CurrencyFormat) {
         val invalid = decimalIndex >= 0 && (currency.fractionDigits == 0 ||
             number.indexOf(separator, decimalIndex + 1) >= 0 ||
             number.substring(decimalIndex + 1).count { it in '0'..'9' } > currency.fractionDigits)
-        if (invalid) dest.subSequence(dstart, dend) else null
+        val normalized = number.replace(currency.groupingSeparator.toString(), "")
+            .replace(separator, '.')
+        val overflow = normalized.toDoubleOrNull()?.isFinite() == false
+        if (invalid || overflow) dest.subSequence(dstart, dend) else null
     }
 }
 

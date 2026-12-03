@@ -30,6 +30,11 @@ class CurrencyFormatRegressionTest {
         assertEquals(-1.24, dollars.parseDirect("-1.235", 0.0), 0.0)
     }
 
+    @Test fun overflowReturnsFallbackInBothEntryModes() {
+        assertEquals(2.5, dollars.parseDirect("9".repeat(400), 2.5), 0.0)
+        assertEquals(2.5, dollars.parseQuick("9".repeat(400), 2.5), 0.0)
+    }
+
     @Test fun invalidDirectInputReturnsCallerFallback() {
         for (raw in listOf(null, "", "  ", "$", "abc", "1.2.3", "NaN", "Infinity")) {
             assertEquals("Input: $raw", 42.5, dollars.parseDirect(raw, 42.5), 0.0)

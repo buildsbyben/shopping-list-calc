@@ -11,6 +11,7 @@ internal class ShoppingListStore(private val preferences: SharedPreferences) {
     fun budget(): Double = preferences.getFloat(KEY_BUDGET, 0f).toDouble()
 
     fun saveSettings(taxRate: Double, budget: Double) {
+        if (!taxRate.toFloat().isFinite() || !budget.toFloat().isFinite()) return
         preferences.edit()
             .putFloat(KEY_TAX_RATE, taxRate.toFloat())
             .putFloat(KEY_BUDGET, budget.toFloat())
@@ -93,7 +94,8 @@ internal class ShoppingListStore(private val preferences: SharedPreferences) {
                 obj.put("inCart", item.inCart)
                 array.put(obj)
             } catch (ignored: JSONException) {
-                // Keep saving the remaining valid items.
+                // Do not replace the last complete snapshot with a partial list.
+                return
             }
         }
         preferences.edit().putString(KEY_ITEMS, array.toString()).apply()
