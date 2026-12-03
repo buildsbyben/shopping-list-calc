@@ -47,11 +47,11 @@ class AppLanguageTest {
                 val picker = openPicker(settings.get())
                 val list = picker.listView
                 assertEquals(
-                    listOf("System default", "English", "Deutsch", "Italiano", "Русский", "Türkçe"),
+                    listOf("System default", "English", "Deutsch", "Français", "Italiano", "日本語", "Русский", "Türkçe"),
                     (0 until list.count).map { list.getItemAtPosition(it).toString() },
                 )
                 assertEquals(0, list.checkedItemPosition)
-                choose(picker, 5)
+                choose(picker, 7)
             } finally {
                 settings.pause().stop().destroy()
             }
@@ -71,7 +71,7 @@ class AppLanguageTest {
             val reopened = Robolectric.buildActivity(SettingsActivity::class.java).setup()
             try {
                 val picker = openPicker(reopened.get())
-                assertEquals(5, picker.listView.checkedItemPosition)
+                assertEquals(7, picker.listView.checkedItemPosition)
                 choose(picker, 0)
             } finally {
                 reopened.pause().stop().destroy()
@@ -99,13 +99,62 @@ class AppLanguageTest {
             choose(openPicker(settings.get()), 2)
             assertEquals("de", localeManager.applicationLocales.toLanguageTags())
 
+            for (tag in listOf("fr", "ja")) {
+                val index = AppLanguage.supportedTags.indexOf(tag) + 1
+                choose(openPicker(settings.get()), index)
+                assertEquals(tag, localeManager.applicationLocales.toLanguageTags())
+                assertEquals(index, openPicker(settings.get()).listView.checkedItemPosition)
+            }
             val picker = openPicker(settings.get())
-            assertEquals(2, picker.listView.checkedItemPosition)
+            assertEquals(5, picker.listView.checkedItemPosition)
             choose(picker, 0)
             assertTrue(localeManager.applicationLocales.isEmpty)
         } finally {
             settings.pause().stop().destroy()
         }
+    }
+
+    @Test fun frenchAndJapaneseSelectionsSurviveRelaunchWithoutChangingShoppingData() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("shopping_calc", Context.MODE_PRIVATE)
+        ShoppingListStore(prefs).saveCurrencyFormat(CurrencyFormat("€", true, ',', '.', 2))
+        ShoppingListStore(prefs).saveItems(listOf(ShoppingItem().apply {
+            name = "りんご / Pommes"
+            price = 3.5
+            qty = 2.0
+            inCart = true
+        }))
+        val before = prefs.all
+        for ((tag, label) in listOf("fr" to "+ Article", "ja" to "+ 商品")) {
+            val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+            try {
+                choose(openPicker(settings.get()), AppLanguage.supportedTags.indexOf(tag) + 1)
+                assertEquals(tag, AppLanguage.legacyTag(context))
+            } finally {
+                settings.pause().stop().destroy()
+            }
+            val main = Robolectric.buildActivity(MainActivity::class.java).setup()
+            try {
+                assertEquals(label, button(main.get(), label).text.toString())
+                assertEquals(before, prefs.all)
+            } finally {
+                main.pause().stop().destroy()
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-rFR")
+    fun frenchSystemDefaultResolvesWithoutExplicitSelection() {
+        assertEquals(null, AppLanguage.legacyTag(RuntimeEnvironment.getApplication()))
+        assertEquals("Paramètres", RuntimeEnvironment.getApplication().getString(R.string.settings))
+    }
+
+    @Test
+    @Config(qualifiers = "ja-rJP")
+    fun japaneseSystemDefaultResolvesWithoutExplicitSelection() {
+        assertEquals(null, AppLanguage.legacyTag(RuntimeEnvironment.getApplication()))
+        assertEquals("設定", RuntimeEnvironment.getApplication().getString(R.string.settings))
     }
 
     private fun openPicker(settings: Activity): AlertDialog {
